@@ -12,6 +12,9 @@ const panel = document.querySelector('#panel');
 const panelBody = document.querySelector('#panel-body');
 const preview = document.querySelector('#preview');
 const video = document.querySelector('#descent');
+const comparison = document.querySelector('#comparison');
+const compareRange = document.querySelector('#compare-range');
+const compareView = comparison.querySelector('.compare-view');
 
 let current = -1;
 let demos;
@@ -41,7 +44,9 @@ function go(index, updateHistory = true, focus = false) {
   }
   if (slide.querySelector('[data-demo]')) {
     demos ??= import('./demos.js');
-    demos.then(({ openDemo }) => openDemo(slides[current]));
+    demos.then(({ openDemo }) => {
+      if (slides[current] === slide) openDemo(slide);
+    });
   }
 }
 
@@ -81,8 +86,17 @@ function renderGameLink() {
 }
 
 function compare() {
-  const range = document.querySelector('#compare-range');
-  document.querySelector('#comparison').style.setProperty('--split', range.value + '%');
+  const percent = Number(compareRange.value);
+  comparison.style.setProperty('--split', percent + '%');
+  comparison.querySelector('.tag-left').hidden = percent < 16;
+  comparison.querySelector('.tag-right').hidden = percent > 84;
+  compareRange.setAttribute('aria-valuetext', percent + '% Canvas 2D, ' + (100 - percent) + '% PlayCanvas');
+}
+
+function dragComparison(event) {
+  const { left, width } = compareView.getBoundingClientRect();
+  compareRange.value = Math.round(100 * (event.clientX - left) / width);
+  compare();
 }
 
 document.documentElement.classList.add('js');
@@ -90,7 +104,15 @@ fullscreen.hidden = !document.fullscreenEnabled;
 syncHash();
 renderGameLink();
 compare();
-document.querySelector('#compare-range').addEventListener('input', compare);
+compareRange.addEventListener('input', compare);
+compareView.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  compareView.setPointerCapture(event.pointerId);
+  dragComparison(event);
+});
+compareView.addEventListener('pointermove', (event) => {
+  if (compareView.hasPointerCapture(event.pointerId)) dragComparison(event);
+});
 window.addEventListener('hashchange', syncHash);
 previous.addEventListener('click', () => go(current - 1, true, true));
 next.addEventListener('click', () => go(current + 1, true, true));
@@ -108,7 +130,7 @@ panel.addEventListener('close', () => {
   preview.focus();
 });
 deck.addEventListener('touchstart', (event) => {
-  if (event.touches.length !== 1 || event.target.closest('button, input, select, a, video')) {
+  if (event.touches.length !== 1 || event.target.closest('button, input, select, a, video, .compare-view')) {
     swipeStart = null;
     return;
   }

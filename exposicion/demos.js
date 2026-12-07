@@ -1,14 +1,16 @@
-import { DEFAULT_SETTINGS, FeatureType, NET_SEND_HZ_CROWDED, SimEvent, TICK_MS, TICK_HZ } from '../src/contracts.js';
+import { DEFAULT_SETTINGS, FeatureType, RiderMode, NET_SEND_HZ_CROWDED, SimEvent, TICK_MS, TICK_HZ } from '../src/contracts.js';
 import { generateCourse } from '../src/world/Course.js';
 import { RiderSim } from '../src/sim/RiderSim.js';
 import { sampleAtmosphere, arcOf, expectedRaceS } from '../src/render/DayCycle.js';
 import { Ghost } from '../src/core/Ghost.js';
 import { PerlinNoise1D } from '../src/math/perlin.js';
-import { lerp } from '../src/math/utils.js';
+import { encodeNetState } from '../src/sim/netState.js';
+import { lerp, wrapAngle } from '../src/math/utils.js';
 
 const settings = { ...DEFAULT_SETTINGS, startTime: 'day', weather: 'clear' };
 const terrainSeed = document.querySelector('.terrain-seed').dataset.seeds.split(',').map(Number);
 const courses = new Map();
+let selectedTerrainSeed = terrainSeed[0];
 const sky = { top: '#222c48', bottom: '#475778', snow: '#c3d6e6', rock: '#3f5472' };
 const chalk = '#f2f5fa';
 const peach = '#ffbc92';
@@ -24,7 +26,7 @@ function pitOf(course) {
 }
 
 function pointsBetween(start, end, samples, pointAt) {
-  return Array.from({ length: samples + 1 }, (_, index) => pointAt(lerp(start, end, index / samples)));
+  return Array.from({ length: samples + 1 }, (_, index) => pointAt(index === samples ? end : lerp(start, end, index / samples)));
 }
 
 function line(ctx, points, color, width = 2, dash = []) {
@@ -92,17 +94,18 @@ function transform(ctx, start, end, top, bottom) {
 }
 
 function drawBanks(ctx, banks, mesh = false) {
-  const bottom = ctx.canvas.height + 1;
+  const bottom = ctx.canvas.height + (mesh ? -16 : 1);
   for (const bank of banks) {
     fill(ctx, [...bank, [bank.at(-1)[0], bottom], [bank[0][0], bottom]], sky.rock);
     if (mesh) {
-      const floor = bottom - 16;
       for (let index = 0; index < bank.length - 1; index += 1) {
         const point = bank[index];
         const next = bank[index + 1];
-        line(ctx, [point, [point[0], floor], [next[0], floor], point], '#adcad7', 1.1);
+        const lowerLeft = [point[0], bottom];
+        const lowerRight = [next[0], bottom];
+        line(ctx, [point, lowerLeft, lowerRight, next, point], '#adcad7', 1.1);
+        line(ctx, [lowerLeft, next], '#adcad7', 1.1);
       }
-      line(ctx, [bank.at(-1), [bank.at(-1)[0], floor]], '#adcad7', 1.1);
     }
     line(ctx, bank, sky.snow, 5);
   }
@@ -115,7 +118,8 @@ function terrain(figure, ctx) {
   for (const seed of terrainSeed) selector.append(new Option(seed, seed));
 
   function draw() {
-    const course = getCourse(Number(selector.value));
+    selector.value = selectedTerrainSeed;
+    const course = getCourse(selectedTerrainSeed);
     const pit = pitOf(course);
     const start = pit.x0 - 575;
     const end = pit.x1 + 430;
@@ -133,6 +137,8 @@ function terrain(figure, ctx) {
       for (const bank of slopes) line(ctx, bank.map(project), peach, 4);
       label(ctx, 'Pendiente', 35, 30);
       label(ctx, '0', 35, project([start, 0])[1] - 12);
+      label(ctx, '+', 35, project([start, -extent])[1]);
+      label(ctx, '−', 35, project([start, extent])[1]);
     } else {
       const heights = banks.flat().map((point) => point[1]);
       const project = transform(ctx, start, end, Math.min(...heights) - 45, Math.max(...heights) + 145);
@@ -143,7 +149,10 @@ function terrain(figure, ctx) {
     label(ctx, 'Barranco', gap - 41, ctx.canvas.height - 35);
   }
 
-  selector.addEventListener('change', draw);
+  selector.addEventListener('change', () => {
+    selectedTerrainSeed = Number(selector.value);
+    draw();
+  });
   buttons.forEach((button) => button.addEventListener('click', () => {
     view = button.dataset.view;
     buttons.forEach((item) => item.setAttribute('aria-pressed', item === button));
@@ -157,15 +166,26 @@ const ridges = Array.from({ length: 5 }, (_, index) => new PerlinNoise1D(540 + i
 function mountainScene(ctx, atm, camera, layerCount, now = 0) {
   const { width, height } = ctx.canvas;
   gradient(ctx, atm.skyTop, atm.skyBottom);
-  const sun = atm.night > .55 ? atm.moonPos : atm.sunPos;
-  if (sun.y < .9) {
-    const x = sun.x * width;
-    const y = sun.y * height;
+  if (atm.stars > 0) {
+    ctx.globalAlpha = atm.stars;
+    for (let i = 0; i < 42; i++) circle(ctx, (i * 173.3 + 25) % width, (i * 37.1 + 12) % (height * .56), 1 + i % 5 * .19, chalk);
+    ctx.globalAlpha = 1;
+  }
+  const discs = [
+    [atm.sunPos, atm._sunAlpha, atm.sun, atm.glow, atm._sunR * height],
+    [atm.moonPos, atm._moonAlpha, atm._moon, atm._moonGlow, height * .032],
+  ];
+  for (const [position, alpha, color, halo, radius] of discs) {
+    if (alpha <= 0 || position.y >= .9) continue;
+    const x = position.x * width;
+    const y = position.y * height;
+    ctx.globalAlpha = alpha;
     const glow = ctx.createRadialGradient(x, y, 10, x, y, 82);
-    glow.addColorStop(0, atm.glow);
-    glow.addColorStop(1, atm.glow + '00');
+    glow.addColorStop(0, halo);
+    glow.addColorStop(1, halo + '00');
     circle(ctx, x, y, 82, glow);
-    circle(ctx, x, y, 19, atm.night > .55 ? atm._moon : atm.sun);
+    circle(ctx, x, y, radius, color);
+    ctx.globalAlpha = 1;
   }
 
   const [middle, close] = atm.ridges.slice(2, 4);
@@ -186,7 +206,7 @@ function mountainScene(ctx, atm, camera, layerCount, now = 0) {
     fill(ctx, [...edge, [width, height], [0, height]], layer.color);
     if (index === 3) {
       [80, 260, 525, 765, 950].forEach((root) => {
-        const x = ((root - camera * .88) % 1040 + 1040) % 1040 - 35;
+        const x = ((root - camera * layer.speed) % 1040 + 1040) % 1040 - 35;
         const y = yAt(x) + 5;
         fill(ctx, [[x - 15, y], [x, y - 55], [x + 14, y]], atm.silhouette);
       });
@@ -202,58 +222,89 @@ function mountainScene(ctx, atm, camera, layerCount, now = 0) {
       else circle(ctx, x, y, 1.1 + i % 3, '#f2f5fdbb');
     }
   }
-  if (atm.flash > 0) {
-    ctx.fillStyle = 'rgba(229,235,255,' + atm.flash * .25 + ')';
-    ctx.fillRect(0, 0, width, height);
-  }
 }
 
-function landscape(figure, ctx, mode) {
-  const interactiveLayers = mode === 'layers';
+function landscape(figure, ctx) {
   const layerInput = figure.querySelector('#layer-depth');
   const cameraInput = figure.querySelector('#layer-camera');
   const timeInput = figure.querySelector('#time');
   const weatherInput = figure.querySelector('#weather');
   const course = getCourse(terrainSeed[0]);
+  const clockValue = figure.querySelector('#clock-value');
+  const layerCount = figure.querySelector('#layer-count');
+  const layerNames = ['Cielo', 'Cordillera lejana', 'Cordillera media', 'Cordillera cercana', 'Ladera', 'Primer plano'];
   let frame = 0;
+  let atmosphereKey;
+  let atmosphere;
+  let start = 0;
 
   function draw(now = 0) {
     const weather = weatherInput?.value ?? 'clear';
-    const climate = { ...course, settings: { ...settings, startTime: interactiveLayers ? 'day' : 'golden', weather } };
-    const phase = lerp(.2, .84, Number(timeInput?.value ?? 25) / 100);
-    const [, end] = arcOf(climate);
-    const raceTime = expectedRaceS(climate) * 1000;
-    const clock = raceTime * (1 + (phase - end) * 2.5 + 2.5);
-    const atm = sampleAtmosphere(clock, climate);
-    const layerCount = Number(layerInput?.value ?? 6);
+    const selectedTime = Number(timeInput?.value ?? 20);
+    const key = weather + ':' + selectedTime;
+    if (key !== atmosphereKey) {
+      const climate = { ...course, settings: { ...settings, startTime: 'day', weather } };
+      const phase = lerp(.2, .84, selectedTime / 100);
+      const [, end] = arcOf(climate);
+      const raceTime = expectedRaceS(climate) * 1000;
+      // Sample the repeating part of the race clock so the slider covers all palettes.
+      const clock = raceTime * (1 + (phase + 1 - end) * 2.5);
+      atmosphere = sampleAtmosphere(clock, climate);
+      atmosphereKey = key;
+      if (clockValue) {
+        const minutes = Math.round(atmosphere.hour * 60) % (24 * 60);
+        clockValue.value = String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
+        timeInput.setAttribute('aria-valuetext', clockValue.value);
+      }
+    }
+    const count = Number(layerInput?.value ?? layerNames.length);
+    if (layerCount) {
+      layerCount.value = count + ' / ' + layerNames.length;
+      layerInput.setAttribute('aria-valuetext', count + ' de ' + layerNames.length + ' capas. ' + layerNames[count - 1]);
+    }
     const camera = Number(cameraInput?.value ?? 30) * 10;
-    mountainScene(ctx, atm, camera, layerCount, now);
+    mountainScene(ctx, atmosphere, camera, count, now);
+  }
+
+  function animated() {
+    return !figure.closest('[hidden]') && !motion.matches && ['snow', 'storm'].includes(weatherInput?.value);
   }
 
   function animate(now) {
-    if (figure.closest('[hidden]') || motion.matches || !['snow', 'storm'].includes(weatherInput?.value)) {
+    if (!animated()) {
       frame = 0;
       return;
     }
-    draw(now);
+    draw(now - start);
     frame = requestAnimationFrame(animate);
   }
 
   function refresh() {
-    draw();
-    if (!frame && !motion.matches && ['snow', 'storm'].includes(weatherInput?.value)) frame = requestAnimationFrame(animate);
+    if (animated()) {
+      if (!frame) {
+        start = performance.now();
+        frame = requestAnimationFrame(animate);
+      }
+      draw(performance.now() - start);
+    } else {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      draw();
+    }
   }
 
   figure.querySelectorAll('input, select').forEach((control) => control.addEventListener('input', refresh));
+  if (weatherInput) motion.addEventListener('change', refresh);
   return refresh;
 }
 
-function runJump(course, snapshot, start, duration) {
+function runJump(course, pit, snapshot, start, duration) {
   const sim = new RiderSim(course);
   sim.copyFrom(snapshot);
   const states = [{ ...sim.state }];
   let tookOff = false;
-  let result = 'Sin aterrizaje';
+  let landedBeforePit = false;
+  let result = 'Sin cruzar el barranco';
   let impact = null;
 
   for (let tick = 0; tick < start + TICK_HZ * 3; tick++) {
@@ -263,9 +314,17 @@ function runJump(course, snapshot, start, duration) {
     const crash = events.find((event) => event.type === SimEvent.CRASH);
     const land = events.find((event) => event.type === SimEvent.LAND);
     const rescue = events.find((event) => event.type === SimEvent.RESCUE_START);
-    if (crash || rescue || (land && tookOff)) {
-      result = rescue ? 'Caída al barranco' : crash ? 'Caída al aterrizar' : land.data.clean ? 'Aterrizaje limpio' : 'Aterrizaje inestable';
-      impact = land || crash ? states.at(-1) : null;
+    const landedAcross = land && sim.state.x >= pit.x1;
+    if (land && tookOff && sim.state.x < pit.x0) landedBeforePit = true;
+    if (rescue || crash?.data.cause === 'chasm') {
+      result = landedBeforePit ? 'Aterriza antes del borde y cae al barranco' : 'Caída al barranco';
+      break;
+    }
+    if (crash || landedAcross) {
+      if (crash && crash.data.cause !== 'landing') result = 'Choque con un obstáculo';
+      else if (crash) result = 'Caída al aterrizar';
+      else result = land.data.clean ? 'Aterrizaje limpio al otro lado' : 'Aterrizaje inestable al otro lado';
+      if (land || crash?.data.cause === 'landing') impact = states.at(-1);
       break;
     }
   }
@@ -277,7 +336,10 @@ function traceScarf(states) {
   const length = 5.5;
   const gravity = .18;
   const count = 16;
-  const anchor = (state) => [state.x - 4, state.y - 20];
+  const anchor = ({ x, y, angle }) => [
+    x - 4 * Math.cos(angle) + 20 * Math.sin(angle),
+    y - 4 * Math.sin(angle) - 20 * Math.cos(angle),
+  ];
   const [x, y] = anchor(states[0]);
   const points = Array.from({ length: count }, (_, i) => ({ x: x - i * length, y, ox: x - i * length, oy: y }));
   return states.map((state) => {
@@ -321,16 +383,23 @@ function jump(figure, ctx) {
   const interpolate = figure.querySelector('#jump-interpolation');
   const scarf = figure.querySelector('#scarf-toggle');
   const status = figure.querySelector('#jump-status');
+  const slider = figure.querySelector('#jump-progress');
+  const replay = figure.querySelector('#jump-play');
   while (approach.state.x < pit.x0 && approach.state.tick - snapshot.state.tick < TICK_HZ * 3) approach.step({ held: false, assist: 0 });
   const edgeTick = approach.state.tick - snapshot.state.tick;
-  Object.assign(startInput, { min: 0, max: edgeTick + 4, value: Math.max(0, edgeTick - 5) });
+  Object.assign(startInput, { min: 0, max: edgeTick + Math.ceil(TICK_HZ * .2), value: Math.max(0, edgeTick - 5) });
   Object.assign(holdInput, { min: 1, max: 43, value: 1 });
-  const early = runJump(course, snapshot, 0, 1);
-  const edge = runJump(course, snapshot, Number(startInput.value), 1);
+  const early = runJump(course, pit, snapshot, 0, 1);
+  const edge = runJump(course, pit, snapshot, Number(startInput.value), 1);
   const banks = profile(course, pit, outset - 60, pit.x1 + 430, 52);
   const terrain = banks.flat().map((point) => point[1]);
   const drawPoint = transform(ctx, outset - 60, pit.x1 + 430, Math.min(...terrain) - 290, Math.max(...terrain) + 65);
   const renderBanks = banks.map((bank) => bank.map(drawPoint));
+  const [originX, originY] = drawPoint([0, 0]);
+  const [unitX, unitY] = drawPoint([1, 1]);
+  const scaleX = unitX - originX;
+  const scaleY = unitY - originY;
+  const boardAngle = (angle) => Math.atan2(Math.sin(angle) * scaleY, Math.cos(angle) * scaleX);
   let attempt;
   let scarfTrace;
   let animation = 0;
@@ -347,17 +416,19 @@ function jump(figure, ctx) {
     const b = attempt.states[frame + 1] ?? a;
     const mix = interpolate.checked ? position - frame : 0;
     const [x, y] = drawPoint([lerp(a.x, b.x, mix), lerp(a.y, b.y, mix)]);
-    const angleDelta = Math.atan2(Math.sin(b.angle - a.angle), Math.cos(b.angle - a.angle));
-    const angle = a.angle + angleDelta * mix;
+    const angle = boardAngle(a.angle + wrapAngle(b.angle - a.angle) * mix);
     const landing = attempt.impact;
     if (landing) {
-      const [lx, ly] = drawPoint([landing.x, landing.y]);
-      const tangent = course.slopeAt(landing.x);
+      const [lx, ly] = drawPoint([landing.x, course.heightAt(landing.x)]);
+      const tangent = course.slopeAt(landing.x) * scaleY / scaleX;
       line(ctx, [[lx - 28, ly - 28 * tangent], [lx + 28, ly + 28 * tangent]], '#d2f3ba', 3);
       circle(ctx, lx, ly, 5, '#d2f3ba');
     }
     if (scarf.getAttribute('aria-pressed') === 'true') {
-      const chain = scarfTrace[frame].map(drawPoint);
+      const points = scarfTrace[frame];
+      const nextPoints = scarfTrace[frame + 1] ?? points;
+      const chain = points.map(([px, py], i) => drawPoint([lerp(px, nextPoints[i][0], mix), lerp(py, nextPoints[i][1], mix)]));
+      chain[0] = [x - 4 * Math.cos(angle) + 20 * Math.sin(angle), y - 4 * Math.sin(angle) - 20 * Math.cos(angle)];
       line(ctx, chain, '#ec8491', 3);
       chain.forEach(([px, py], i) => circle(ctx, px, py, i === 0 ? 4.5 : 2.8, i === 0 ? chalk : '#ffaaa7'));
       label(ctx, 'Bufanda · 16 puntos', 35, 30);
@@ -371,11 +442,19 @@ function jump(figure, ctx) {
     line(ctx, [[8, -2], [0, -11], [-4, -17], [-7, -9], [-5, -2]], chalk, 4);
     circle(ctx, -4, -22, 5, chalk);
     ctx.restore();
+    slider.value = 100 * position / (attempt.states.length - 1);
+    slider.setAttribute('aria-valuetext', Math.round(position * TICK_MS) + ' ms');
+  }
+
+  function pause() {
+    cancelAnimationFrame(animation);
+    animation = 0;
+    replay.textContent = 'Repetir';
   }
 
   function update() {
-    cancelAnimationFrame(animation);
-    attempt = runJump(course, snapshot, Number(startInput.value), Number(holdInput.value));
+    pause();
+    attempt = runJump(course, pit, snapshot, Number(startInput.value), Number(holdInput.value));
     scarfTrace = traceScarf(attempt.states);
     position = attempt.states.length - 1;
     figure.querySelector('#jump-value').value = String(Number(startInput.value) - edgeTick) + ' ticks';
@@ -385,13 +464,21 @@ function jump(figure, ctx) {
   }
 
   function play() {
-    cancelAnimationFrame(animation);
+    if (animation) {
+      pause();
+      return;
+    }
+    replay.textContent = 'Pausar';
     const startTime = performance.now();
     function frame(now) {
-      if (figure.closest('[hidden]')) return;
+      if (figure.closest('[hidden]')) {
+        pause();
+        return;
+      }
       position = Math.min(attempt.states.length - 1, (now - startTime) / (TICK_MS * 4));
       draw();
       if (position < attempt.states.length - 1) animation = requestAnimationFrame(frame);
+      else pause();
     }
     animation = requestAnimationFrame(frame);
   }
@@ -402,49 +489,88 @@ function jump(figure, ctx) {
     scarf.setAttribute('aria-pressed', scarf.getAttribute('aria-pressed') !== 'true');
     draw();
   });
-  figure.querySelector('#jump-play').addEventListener('click', play);
-  return update;
+  slider.addEventListener('input', () => {
+    const fraction = Number(slider.value) / 100;
+    pause();
+    position = fraction * (attempt.states.length - 1);
+    draw();
+  });
+  replay.addEventListener('click', play);
+  update();
+  return draw;
 }
 
 function network(figure, ctx) {
-  const ghost = new Ghost();
   const field = { heightAt: () => ctx.canvas.height };
   const progress = figure.querySelector('#network-progress');
   const smoothing = figure.querySelector('#network-interpolation');
+  const drop = figure.querySelector('#network-drop');
+  const status = figure.querySelector('#network-status');
+  const time = figure.querySelector('#network-time');
   const interval = TICK_HZ / NET_SEND_HZ_CROWDED;
   const duration = TICK_HZ * 1.5;
   const waveCenter = ctx.canvas.height * .58;
   const waveHeight = ctx.canvas.height * .145;
-  const wave = (tick) => waveCenter + waveHeight * Math.cos(tick / 14);
-  const packets = pointsBetween(0, duration, duration / interval, (tick) => ({
-    t: tick * TICK_MS, x: 82 + 8 * tick, y: wave(tick), vx: 8 * TICK_HZ,
-    vy: -waveHeight / 14 * Math.sin(tick / 14) * TICK_HZ, angle: 0, mode: 'air',
+  const packets = pointsBetween(0, duration, duration / interval, (tick) => encodeNetState({
+    tick, x: 82 + 8 * tick, y: waveCenter + waveHeight * Math.cos(tick / 14), vx: 8 * TICK_HZ,
+    vy: -waveHeight / 14 * Math.sin(tick / 14) * TICK_HZ, angle: 0, mode: RiderMode.AIR,
   }));
-  const points = (packet) => [packet.x, packet.y];
+  const missing = Math.floor(packets.length / 2);
+  let receiver;
+  let outline;
+
+  function load() {
+    receiver = new Ghost();
+    packets.forEach((packet, index) => {
+      if (!drop.checked || index !== missing) receiver.push(packet, packet[0] * TICK_MS);
+    });
+    outline = receiver.samples.flatMap((sample, index) => {
+      const next = receiver.samples[index + 1];
+      if (!next) return [[sample.x, sample.y]];
+      return pointsBetween(0, 1, 12, (ratio) => {
+        const point = receiver.pose(sample, next, ratio, 0, field);
+        return [point.x, point.y];
+      });
+    });
+    draw();
+  }
 
   function draw() {
     grid(ctx);
-    const outline = packets.flatMap((packet, i) => {
-      const to = packets[i + 1];
-      return to ? pointsBetween(0, 1, 12, (t) => points(ghost.pose(packet, to, t, 0, field))) : [points(packet)];
+    label(ctx, smoothing.checked ? 'Interpolación de Hermite' : 'Última muestra recibida', 35, 33);
+    const samples = receiver.samples;
+    const steps = samples.flatMap((sample, index) => {
+      const next = samples[index + 1];
+      return next ? [[sample.x, sample.y], [next.x, sample.y]] : [[sample.x, sample.y]];
     });
-    label(ctx, 'Estados recibidos', 35, 33);
-    line(ctx, outline, '#d7ebfa95', 3, [4, 8]);
-    for (const [x, y] of packets.map(points)) {
+    line(ctx, smoothing.checked ? outline : steps, '#d7ebfa95', 3, [4, 8]);
+    for (const { x, y } of samples) {
       circle(ctx, x, y, 6, '#daebfa');
       line(ctx, [[x, y + 16], [x, ctx.canvas.height - 40]], '#d7ebfa42', 1);
     }
-    const position = Number(progress.value) / 100 * (packets.length - 1);
-    const index = Math.floor(position);
-    const previous = packets[index];
-    const next = packets[index + 1] ?? previous;
-    const pose = smoothing.checked ? ghost.pose(previous, next, position - index, 0, field) : previous;
+    if (drop.checked) {
+      const [, x, y] = packets[missing];
+      line(ctx, [[x - 6, y - 6], [x + 6, y + 6]], '#ff9b99');
+      line(ctx, [[x - 6, y + 6], [x + 6, y - 6]], '#ff9b99');
+    }
+    const remoteTime = Number(progress.value) / 100 * duration * TICK_MS;
+    // The slider sets the remote playback time. Ghost normally applies this buffer to the receiver's clock.
+    const pose = smoothing.checked
+      ? receiver.sample(remoteTime + receiver.delayMs + receiver.offset, field)
+      : samples.findLast((sample) => sample.t <= remoteTime);
     circle(ctx, pose.x, pose.y, 14, '#151a2d');
     circle(ctx, pose.x, pose.y, 9, peach);
-    label(ctx, 'Tiempo →', 35, ctx.canvas.height - 24);
+    label(ctx, 'Tiempo remoto →', 35, ctx.canvas.height - 24);
+    time.value = Math.round(remoteTime) + ' ms';
+    progress.setAttribute('aria-valuetext', time.value);
+    status.textContent = drop.checked
+      ? 'Se perdió una muestra. Interpolar usa las dos muestras recibidas a ambos lados del hueco.'
+      : 'Con más de 12 jugadores, los envíos bajan de 12 a 6 Hz. La física local sigue a 60 Hz.';
   }
 
   [progress, smoothing].forEach((control) => control.addEventListener('input', draw));
+  drop.addEventListener('input', load);
+  load();
   return draw;
 }
 
@@ -485,7 +611,9 @@ function perlin(figure, ctx) {
     const [px, py] = plot(x, noise.noise(x));
     line(ctx, [[px, height - 52], [px, py]], '#ffc191', 2, [3, 6]);
     circle(ctx, px, py, 8, peach);
-    output.value = 't = ' + number.format(t);
+    const weight = t ** 3 * (t * (6 * t - 15) + 10);
+    output.value = 't = ' + number.format(t) + ' · w = ' + number.format(weight) + ' · N = ' + number.format(noise.noise(x) || 0);
+    input.setAttribute('aria-valuetext', 'x = ' + number.format(x) + ' · ' + output.value);
   }
 
   input.addEventListener('input', draw);

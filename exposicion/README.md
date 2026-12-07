@@ -11,3 +11,9 @@ El contenido, el orden y los tiempos están en `index.html`. Cada sección es un
 Para previsualizar, ejecuta `python3 -m http.server 8102` desde la raíz del repositorio y abre [localhost:8102/exposicion/](http://localhost:8102/exposicion/). GitHub Pages publica esta carpeta en `/snowline/exposicion/`. La presentación no requiere compilación ni dependencias adicionales.
 
 Usa las flechas del teclado o un deslizamiento horizontal para avanzar o retroceder. Pulsa **F** para entrar o salir de pantalla completa y **Esc** para salir.
+
+## Verificar las demos
+
+Con el servidor local activo, ejecuta `node exposicion/tests/audit.mjs`. La prueba requiere Playwright con Chromium y WebKit instalados. Usa la instalación local del repositorio o define `SNOWLINE_PLAYWRIGHT_PATH` con la ruta absoluta al módulo `index.mjs` de una instalación existente. Puedes pasar una URL como argumento para probar GitHub Pages.
+
+La revisión prueba los extremos del comparador, los límites de celda de Perlin, las tres semillas, cada capa y clima, los aterrizajes antes y después del barranco, la pausa, el paso por cuadros, el cruce, los temas de MQTT y la pérdida de una muestra.

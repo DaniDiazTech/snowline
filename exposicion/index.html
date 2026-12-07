@@ -38,8 +38,8 @@
       </div>
       <figure class="visual enter" id="comparison">
         <div class="compare-view">
-          <img src="media/nuevo.webp" alt="Escena de la aldea en PlayCanvas" loading="lazy">
-          <img class="before-image" src="media/anterior.webp" alt="Escena de la aldea en Canvas 2D" loading="lazy">
+          <img src="media/nuevo.webp" draggable="false" alt="Escena de la aldea en PlayCanvas" loading="lazy">
+          <img class="before-image" src="media/anterior.webp" draggable="false" alt="Escena de la aldea en Canvas 2D" loading="lazy">
           <span class="tag tag-left">Canvas 2D</span><span class="tag tag-right">PlayCanvas</span>
           <span class="compare-line" aria-hidden="true"></span>
         </div>
@@ -121,7 +121,7 @@
       <figure class="visual diagram enter" data-demo="layers">
         <canvas width="900" height="470" aria-label="Paisaje con capas que se desplazan a distinta velocidad" role="img">Diagrama del paralaje</canvas>
         <div class="demo-tools">
-          <label for="layer-depth">Capas</label><input id="layer-depth" type="range" min="1" max="6" value="6">
+          <label for="layer-depth">Capas <output id="layer-count" for="layer-depth"></output></label><input id="layer-depth" type="range" min="1" max="6" value="6">
           <label for="layer-camera">Cámara</label><input id="layer-camera" type="range" min="0" max="100" value="30">
         </div>
       </figure>
@@ -135,7 +135,7 @@
       <figure class="visual diagram enter" data-demo="atmosphere">
         <canvas width="900" height="470" aria-label="Montañas con una paleta, luz y precipitación que cambian según la hora y el clima" role="img">Diagrama del ciclo de luz</canvas>
         <div class="demo-tools">
-          <label for="time">Hora</label><input id="time" type="range" min="0" max="100" value="45">
+          <label for="time">Hora <output id="clock-value" for="time"></output></label><input id="time" type="range" min="0" max="100" value="45">
           <label for="weather">Clima</label>
           <select id="weather"><option value="clear">Despejado</option><option value="fog">Niebla</option><option value="snow">Nieve</option><option value="storm">Tormenta</option></select>
         </div>
@@ -158,6 +158,7 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
           <label for="jump-hold">Botón <output id="hold-value" for="jump-hold"></output></label>
           <input id="jump-hold" type="range">
           <button type="button" id="jump-play">Repetir</button>
+          <label for="jump-progress">Repetición</label><input id="jump-progress" type="range" min="0" max="100" value="100">
           <label><input id="jump-interpolation" type="checkbox" checked> Interpolar</label>
           <button type="button" id="scarf-toggle" aria-pressed="false">Bufanda</button>
         </div>
@@ -244,10 +245,11 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
       <figure class="visual diagram enter" data-demo="network">
         <canvas width="900" height="320" aria-label="Posiciones enviadas por MQTT y trayectoria interpolada de un rival" role="img">Diagrama de las posiciones recibidas</canvas>
         <div class="demo-tools">
-          <label for="network-progress">Tiempo</label><input id="network-progress" type="range" min="0" max="100" value="49">
+          <label for="network-progress">Tiempo <output id="network-time" for="network-progress"></output></label><input id="network-progress" type="range" min="0" max="100" value="49">
           <label><input id="network-interpolation" type="checkbox" checked> Interpolar</label>
+          <label><input id="network-drop" type="checkbox"> Perder una muestra</label>
         </div>
-        <figcaption>Con más de 12 jugadores, los envíos bajan de 12 a 6 Hz. La física local sigue a 60 Hz.</figcaption>
+        <figcaption id="network-status">Con más de 12 jugadores, los envíos bajan de 12 a 6 Hz. La física local sigue a 60 Hz.</figcaption>
       </figure>
       <div class="capacity enter">
         <p><strong>5.220 entregas/s</strong><br>30 × 29 × 6 en una sala llena</p>

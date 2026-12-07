@@ -33,6 +33,7 @@ const messages = {
 
 const buttons = Array.from(document.querySelectorAll('[data-topic]'));
 const flow = document.querySelector('.mqtt-flow');
+let animation;
 
 for (const button of buttons) {
   button.addEventListener('click', () => {
@@ -42,6 +43,9 @@ for (const button of buttons) {
     }
     for (const control of buttons) control.setAttribute('aria-pressed', control === button);
     flow.classList.remove('firing');
-    requestAnimationFrame(() => requestAnimationFrame(() => flow.classList.add('firing')));
+    cancelAnimationFrame(animation);
+    animation = requestAnimationFrame(() => {
+      animation = requestAnimationFrame(() => flow.classList.add('firing'));
+    });
   });
 }
