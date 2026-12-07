@@ -460,3 +460,45 @@ dialog::backdrop { background: #0d192abf; backdrop-filter: blur(6px); }
   justify-content: space-between; border-top: 1px solid var(--line); padding-top: .42rem; color: var(--secondary);
   font-size: clamp(.8rem, 1.13vw, 1.06rem);
 }
+
+.problem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  align-content: safe center;
+  gap: clamp(1.15rem, 4vw, 4.2rem);
+  background:
+    linear-gradient(90deg, #f8e9d9f7 0%, #f8e9d9e8 44%, #f8e9d985 100%),
+    url('media/nuevo.webp') center 58% / cover, var(--paper);
+}
+.problem-context h2 { font-size: clamp(2.55rem, 5.3vw, 5.8rem); }
+.problem-context p { font-size: clamp(1.08rem, 1.75vw, 1.46rem); }
+.problem-question {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(1rem, 3.25vw, 3.15rem);
+  color: #f2f7fd;
+  background: linear-gradient(145deg, #1d364f, #14283e);
+  border: 1px solid #95b3c7;
+  border-radius: var(--radius);
+  box-shadow: 0 1.3rem 2.9rem #25364a55;
+}
+.problem-question > p {
+  margin: 0;
+  font-size: clamp(1.6rem, 3.25vw, 3.35rem);
+  font-weight: 850;
+  line-height: 1.1;
+  letter-spacing: -.032em;
+  text-wrap: balance;
+}
+.problem-goal {
+  margin-top: clamp(.9rem, 2.1vw, 2rem);
+  border-top: 1px solid #91b7d166;
+  padding-top: clamp(.7rem, 1.35vw, 1.25rem);
+}
+.problem-goal strong { color: #f9ca9c; }
+.problem-goal p { margin: .35rem 0 0; color: #d6e7f2; font-size: clamp(1rem, 1.35vw, 1.22rem); }
+@media (max-width: 800px) {
+  .problem { grid-template-columns: minmax(0, 1fr); }
+  .problem-context p { margin-top: .65rem; }
+}
