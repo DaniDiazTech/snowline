@@ -561,3 +561,8 @@ dialog::backdrop { background: #0d192abf; backdrop-filter: blur(6px); }
   .problem-steps li { flex-direction: column; }
   .problem-scene { min-height: 5rem; }
 }
+@media (max-width: 360px) {
+  .problem { --slide-pad: .8rem; gap: .8rem; }
+  .problem-scene { min-height: 4rem; }
+  .problem-question > p { font-size: 1.46rem; }
+}
