@@ -14,7 +14,7 @@
  * Every handler call is recorded in window.__calls as [name, ...args].
  */
 import { UI } from '../src/ui/UI.js';
-import { DEFAULT_SETTINGS, PLAYER_COLORS } from '../src/contracts.js';
+import { DEFAULT_SETTINGS, MAX_PLAYERS, PLAYER_COLORS, colorSlot, playerColor } from '../src/contracts.js';
 
 const q = new URLSearchParams(location.search);
 const param = (k, d) => (q.has(k) ? q.get(k) : d);
@@ -91,12 +91,15 @@ drawBackdrop(bg);
 /* ------------------------------------------------------------------ mocks */
 
 const NAMES = ['Dani', 'Valentina', 'Mateo', 'Sofía', 'Juan Pablo', 'Camila', 'Nico', 'Isabella', 'Santiago', 'Lucía', 'Tomás', 'Mariana'];
+const mockName = (i) => NAMES[i % NAMES.length] + (i < NAMES.length ? '' : ` ${1 + Math.floor(i / NAMES.length)}`);
+const mockSlot = (i) => colorSlot((i * 5 + 4) % PLAYER_COLORS.length, Math.floor(i / PLAYER_COLORS.length));
+
 
 export function makePlayers(n, { selfIndex = 0, notReady = false } = {}) {
   return Array.from({ length: n }, (_, i) => ({
     id: `p${i}`,
-    name: NAMES[i % NAMES.length],
-    colorIndex: (i * 5 + 4) % PLAYER_COLORS.length,
+    name: mockName(i),
+    colorIndex: mockSlot(i),
     isHost: i === 0,
     connected: !(i === 5),
     ready: notReady ? i % 3 !== 2 : true,
@@ -137,19 +140,20 @@ export function makeFame(n) {
 }
 
 export function hudFrame(t = 0, total = 8) {
+  const self = Math.min(2, total - 1);
   const racers = Array.from({ length: total }, (_, i) => ({
     id: `p${i}`,
-    name: NAMES[i],
-    color: PLAYER_COLORS[(i * 5 + 4) % PLAYER_COLORS.length],
+    name: mockName(i),
+    color: playerColor(mockSlot(i)),
     progress: Math.min(1, 0.18 + i * 0.045 + t * 0.00002 * (1 + i * 0.05)),
-    isLocal: i === 2,
+    isLocal: i === self,
     finished: false,
   }));
   return {
     timeMs: 52340 + t,
     speedMps: 17.6 + Math.sin(t / 900) * 2,
-    progress: racers[2].progress,
-    position: 3,
+    progress: racers[self].progress,
+    position: self + 1,
     total,
     scarf: 0.64,
     boostT: 2.4,
@@ -186,7 +190,7 @@ handlers.onToggleMute = (...a) => {
 };
 
 const host = param('host', '1') === '1';
-const nPlayers = Number(param('players', 5));
+const nPlayers = Math.max(1, Math.min(MAX_PLAYERS, Math.trunc(Number(param('players', 5))) || 5));
 
 function lobbyView(overrides = {}) {
   const players = makePlayers(nPlayers, { notReady: q.has('notready') }).map(({ _self, ...p }) => p);
@@ -262,20 +266,26 @@ switch (screen) {
     break;
   case 'hud':
   case 'finished': {
+    const racePlayers = Math.max(1, Math.min(MAX_PLAYERS + 6, Math.trunc(Number(param('players', 8))) || 8));
     ui.show('race');
-    ui.updateHud(hudFrame(0));
+    ui.updateHud(hudFrame(0, racePlayers));
+    if (q.has('conn')) ui.setConnection(param('conn', 'online'), true);
     if (screen === 'finished') {
-      ui.updateHud({ ...hudFrame(0), combo: { points: 0, mult: 1, tricks: [] } });
+      ui.updateHud({ ...hudFrame(0, racePlayers), combo: { points: 0, mult: 1, tricks: [] } });
       ui.setFinished(2, 94523);
     } else if (!q.has('quiet')) {
       ui.trickToast('Backflip', 10);
       setTimeout(() => ui.trickToast('Grind', 20), 250);
       ui.announce(param('announce', 'Valentina finished 1st!'), 'good');
     }
+    if (screen === 'hud' && q.has('banked')) {
+      ui.comboBanked(80, 2, 2);
+      ui.updateHud({ ...hudFrame(40, racePlayers), combo: { points: 40, mult: 2, tricks: ['Backflip', 'Grind'] } });
+    }
     if (q.has('live')) {
       const t0 = performance.now();
       const tick = () => {
-        ui.updateHud(hudFrame(performance.now() - t0));
+        ui.updateHud(hudFrame(performance.now() - t0, racePlayers));
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
@@ -285,7 +295,7 @@ switch (screen) {
     break;
   }
   case 'results': {
-    const n = Number(param('players', 6));
+    const n = Math.max(1, Math.min(MAX_PLAYERS + 6, Math.trunc(Number(param('players', 6))) || 6));
     ui.show('results');
     const results = makeResults(n);
     ui.setResults({ results, selfId: param('self', host ? 'p0' : 'p2'), isHost: host, saved: param('saved', 'ok') });

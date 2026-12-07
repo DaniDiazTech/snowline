@@ -237,14 +237,20 @@ function hourLerp(h0, h1, t) {
   return (h0 + d * t) % 24;
 }
 
-/** Sun (or moon) height curve: s = 0 rising, 0.5 zenith, 1 setting. */
+const HORIZON_BLEND = 0.16;
+const HORIZON_POWER = 0.6;
+const HORIZON_SCALE = HORIZON_BLEND ** (HORIZON_POWER - 1);
+const HORIZON_SPEED = 0.44 * Math.PI * HORIZON_SCALE * (2 - HORIZON_POWER);
+
+/** The curve meets its below-horizon extension at the same speed. */
 function arc(s, xFrom, xTo) {
   const x = lerp(xFrom, xTo, s);
-  // flattened arc: the disc lingers above the ridges at dawn / golden hour, then sinks
-  // behind them; past the ends of the arc y keeps growing (> 1 = below the horizon)
-  if (s < 0 || s > 1) return { x, y: 0.52 + Math.abs(s < 0 ? s : s - 1) * 4 };
-  const y = 0.52 - 0.44 * Math.sin(Math.PI * s) ** 0.6;
-  return { x, y };
+  if (s < 0 || s > 1) return { x, y: 0.52 + Math.abs(s < 0 ? s : s - 1) * HORIZON_SPEED };
+  const rise = Math.sin(Math.PI * s);
+  const lift = rise < HORIZON_BLEND
+    ? rise * HORIZON_SCALE * (2 - HORIZON_POWER + (HORIZON_POWER - 1) * rise / HORIZON_BLEND)
+    : rise ** HORIZON_POWER;
+  return { x, y: 0.52 - 0.44 * lift };
 }
 
 const labScratch = [0, 0, 0];
@@ -276,7 +282,8 @@ export function sampleAtmosphere(timeMs, course) {
     c[name] = oklabToRgb(labScratch);
   }
   const hour = hourLerp(a.hour, b.hour, raw);
-  let night = lerp(a.night, b.night, t);
+  const nightfall = lerp(a.night, b.night, t);
+  let night = nightfall;
   const sunR = lerp(a.sunR, b.sunR, t);
 
   // Weather grading.
@@ -314,6 +321,8 @@ export function sampleAtmosphere(timeMs, course) {
   const moonS = ((hour - 19.0 + 24) % 24) / 10.6;
   const sunPos = arc(sunS > 1.5 ? sunS - 24 / 14.1 : sunS, 0.16, 0.8);
   const moonPos = arc(moonS > 1.5 ? moonS - 24 / 10.6 : moonS, 0.2, 0.78);
+  const sunAlpha = (1 - smoothstep(0.52, 0.90, sunPos.y)) * (1 - night * 0.5);
+  const moonAlpha = (1 - smoothstep(0.52, 0.90, moonPos.y)) * smoothstep(0.2, 0.7, nightfall);
 
   const stars = clamp((night - 0.45) / 0.5, 0, 1) * (weather === 'storm' || weather === 'fog' ? 1 - 0.85 * weatherAmt : 1);
 
@@ -339,7 +348,10 @@ export function sampleAtmosphere(timeMs, course) {
     // private extras for the renderer (contract allows additions)
     _phase: phase,
     _sunR: sunR,
+    _sunAlpha: sunAlpha,
+    _moonAlpha: moonAlpha,
     _moon: toHex(c.moon),
+    _moonGlow: toHex(mix(c.moon, [117, 155, 229], 0.67)),
     _cloud: toHex(c.cloud),
     _fog: fogAmt,
   };

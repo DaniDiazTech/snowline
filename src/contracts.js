@@ -23,6 +23,8 @@ export const PX_PER_M = 24;
 
 /** Ms between "GO is scheduled" and "GO" (the 3-2-1 countdown). */
 export const COUNTDOWN_MS = 4000;
+/** How long GO stays visible in the HUD and on the start gate. */
+export const GO_CUE_MS = 900;
 /** How often the local rider's NetState is broadcast. */
 export const NET_SEND_HZ = 12;
 /**
@@ -303,8 +305,10 @@ export const DEFAULT_SETTINGS = Object.freeze({ length: 'classic', weather: 'aut
  * @property {RiderView[]} others ghosts (remote players and bots)
  * @property {SimEventRecord[]} events  local rider's events since the previous frame (spawn particles, shakes…)
  * @property {string} phase       Phase
+ * @property {1|2|3|'GO'} [startSignal]   current countdown cue on the start gate
  * @property {boolean} [cinematic] true on home/lobby screens: slow drifting camera, no HUD-related overlays
  * @property {Array<{id:string, gapS:number}>} [markers]  off-screen riders worth pointing at (nearest ahead / behind); gapS > 0 = ahead of the local rider
+ * @property {Array<{left:number,right:number,top:number,bottom:number}>} [labelBounds]  HUD rectangles reserved in screen pixels
  * @property {string} [focusId]   spectating: id of a rider in `others` the camera follows instead of `local`
  */
 
@@ -333,7 +337,7 @@ export const DEFAULT_SETTINGS = Object.freeze({ length: 'classic', weather: 'aut
 /**
  * Render module API (src/render/Renderer.js, src/render/DayCycle.js):
  *   class Renderer {
- *     constructor(p:p5, course:Course)
+ *     constructor(canvas:StageCanvas, course:Course)
  *     setCourse(course:Course): void
  *     resize(width:number, height:number): void
  *     draw(frame:RenderFrame): void

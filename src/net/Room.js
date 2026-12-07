@@ -723,6 +723,8 @@ export class Room {
       }
       return;
     }
+    // The shared control topic also carries replies addressed to other riders.
+    if ((m.t === 'pong' || m.t === 'deny') && m.to !== this.selfId) return;
     const now = this._clock.now();
     if (!this._ctlGate.allow(f, now)) return;
     if (m.t === 'snap') return this._onSnapshot(m);

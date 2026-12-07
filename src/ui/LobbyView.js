@@ -45,12 +45,11 @@ export class LobbyView {
 
     const invite = h(
       'div',
-      { class: 'glass lobby__invite reveal', style: { '--d': '0ms' } },
+      { class: 'menu-panel lobby__invite reveal', style: { '--d': '0ms' } },
       h('p', { class: 'eyebrow' }, 'Room code'),
       this.codeEl,
-      h('p', { class: 'lobby__invite-hint' }, 'Friends join with this code, the link, or by scanning.'),
       h('div', { class: 'share' }, this.linkEl, h('div', { class: 'share__actions' }, this.copyBtn, this.shareBtn)),
-      h('div', { class: 'qr-wrap' }, this.qrEl, h('p', { class: 'qr-caption' }, h('span', { class: 'eyebrow' }, 'Scan to join'), h('span', {}, 'Point a phone camera here.')))
+      h('div', { class: 'qr-wrap' }, this.qrEl, h('p', { class: 'qr-caption' }, 'Scan to join'))
     );
 
     // --- your scarf: colour × pattern (a colour+pattern combination someone else wears is locked) ---
@@ -153,7 +152,7 @@ export class LobbyView {
 
     const main = h(
       'div',
-      { class: 'glass lobby__main reveal', style: { '--d': '90ms' } },
+      { class: 'menu-panel lobby__main reveal', style: { '--d': '90ms' } },
       h('div', { class: 'section-head' }, h('h2', { class: 'section-title' }, 'Riders'), this.countEl),
       this.list,
       this.botsNote,
@@ -316,35 +315,17 @@ export class LobbyView {
         if (li.classList.contains('is-leaving')) {
           li.remove();
           this.rows.delete(id);
-          this._renderEmpty();
         }
       }, 340);
     }
-    // Keep leaving rows where they are (they fade out), then empty slots.
+    // Keep leaving rows until their exit animation finishes.
     const leaving = [...this.rows.values()].filter((li) => li.classList.contains('is-leaving'));
     const desired = [...ordered, ...leaving];
     desired.forEach((li, i) => {
       if (this.list.children[i] !== li) this.list.insertBefore(li, this.list.children[i] || null);
     });
-    this._renderEmpty();
     this.countEl.textContent = `${players.length}/${MAX_PLAYERS}`;
     this._painted = true;
-  }
-
-  _renderEmpty() {
-    const real = [...this.list.children].filter((li) => !li.classList.contains('player--empty')).length;
-    // Hint a few open slots (never a wall of empties): fill the row, plus one more row, at least 6 in total.
-    const visible = Math.min(MAX_PLAYERS, Math.max(6, Math.ceil((real + 2) / 2) * 2));
-    const want = Math.max(0, visible - real);
-    let empties = [...this.list.querySelectorAll('.player--empty')];
-    while (empties.length > want) empties.pop().remove();
-    while (empties.length < want) {
-      const li = h('li', { class: 'player player--empty', 'aria-hidden': 'true' }, h('span', { class: 'avatar avatar--empty' }), h('span', { class: 'player__name' }, 'Open'));
-      this.list.append(li);
-      empties.push(li);
-    }
-    // empties always at the end
-    for (const li of empties) if (li.nextElementSibling && !li.nextElementSibling.classList.contains('player--empty')) this.list.append(li);
   }
 
   _createRow(id) {
@@ -352,7 +333,7 @@ export class LobbyView {
       'li',
       { class: 'player', 'data-testid': 'player-row', 'data-player-id': id },
       h('span', { class: 'avatar' }, h('span', { class: 'avatar__scarf' })),
-      h('span', { class: 'player__name' }),
+      h('span', { class: 'player__identity' }, h('span', { class: 'player__name' }), h('span', { class: 'player__status' })),
       h('span', { class: 'player__tags' }),
       h(
         'button',
@@ -375,14 +356,11 @@ export class LobbyView {
     for (const name of SCARF_PATTERNS) avatar.classList.toggle(`pat-${name}`, name === scarfPattern(p.colorIndex));
     li.querySelector('.player__name').textContent = p.name;
     li.classList.toggle('is-self', isSelf);
-    li.classList.toggle('is-away', p.connected === false);
-    li.classList.toggle('is-busy', p.connected !== false && p.ready === false);
+    li.querySelector('.player__status').textContent = p.connected === false ? 'Reconnecting' : p.ready === false ? 'On results' : '';
     const tags = li.querySelector('.player__tags');
     tags.replaceChildren();
     if (p.isHost) tags.append(h('span', { class: 'tag tag--host', title: 'Host', 'data-testid': 'host-badge' }, icon(ICONS.crown, 'icon icon--xs'), h('span', { class: 'sr-only' }, 'Host')));
     if (isSelf) tags.append(h('span', { class: 'tag tag--you', 'data-testid': 'you-badge' }, 'you'));
-    if (p.connected === false) tags.append(h('span', { class: 'tag tag--muted' }, 'reconnecting'));
-    else if (p.ready === false) tags.append(h('span', { class: 'tag tag--muted' }, 'on results'));
   }
 
   _segmented(key, label, options, idKey = key) {

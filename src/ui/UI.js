@@ -10,7 +10,7 @@
  *     onPlayAgain(), onBackToLobby(), onToggleMute(), onInput(held)
  *   });
  *
- * Additive extras beyond the agreed API: setTone(), setTrickAnchor(), openFame(), closeFame(), destroy().
+ * Additive extras beyond the agreed API: setTone(), openFame(), closeFame(), destroy().
  *
  * Additive (ready-for-players pass):
  *   setPrefs({quality, volume, reduceFx, muted, qualityApi})   settings dialog state (also sets
@@ -127,11 +127,42 @@ export class UI {
 
     this.toasts = h('div', { class: 'toasts', 'aria-live': 'assertive' });
     this.fpsEl = h('div', { class: 'fps-corner', 'data-testid': 'fps', 'aria-hidden': 'true', hidden: true });
-    this.rotateEl = h('div', { class: 'rotate-hint', 'data-testid': 'rotate-hint', role: 'note' }, icon(ICONS.rotate, 'icon'), h('span', {}, 'Turn your phone sideways. Snowline plays best that way.'));
+    root.append(this.home.el, this.lobby.el, this.hud.el, this.results.el, chrome, this.fame.el, this.settings.el, this.onboarding.el, this.confirmer.el, this.toasts, this.fpsEl);
 
-    root.append(this.home.el, this.lobby.el, this.hud.el, this.results.el, chrome, this.rotateEl, this.fame.el, this.settings.el, this.onboarding.el, this.confirmer.el, this.toasts, this.fpsEl);
+    const labelObstacles = [...this.hud.labelObstacles, chrome];
+    this.raceLabelBounds = [];
+    let trackLeft;
+    let trackRight;
+    const layoutRaceHud = () => {
+      this._raceLayoutFrame = 0;
+      if (this.screen !== 'race') return;
+      const plaqueRight = this.hud.plaque.getBoundingClientRect().right;
+      const chromeLeft = chrome.getBoundingClientRect().left;
+      const hud = this.hud.hud;
+      hud.classList.toggle('has-stacked-controls', plaqueRight + 8 > chromeLeft);
+      const left = Math.ceil(plaqueRight + 12);
+      const right = Math.ceil(innerWidth - chromeLeft + 12);
+      if (left !== trackLeft) {
+        trackLeft = left;
+        hud.style.setProperty('--hud-track-left', `${left}px`);
+      }
+      if (right !== trackRight) {
+        trackRight = right;
+        hud.style.setProperty('--hud-track-right', `${right}px`);
+      }
+      this.raceLabelBounds = labelObstacles.map((el) => el.getBoundingClientRect()).filter((rect) => rect.width && rect.height);
+    };
+    this._raceLayoutFrame = 0;
+    this._scheduleRaceLayout = () => {
+      if (this.screen === 'race' && !this._raceLayoutFrame) this._raceLayoutFrame = requestAnimationFrame(layoutRaceHud);
+    };
+    this._raceLabelObserver = new ResizeObserver(this._scheduleRaceLayout);
+    for (const el of labelObstacles) this._raceLabelObserver.observe(el);
+    this._raceLabelObserver.observe(this.hud.plaque);
+    window.addEventListener('resize', this._scheduleRaceLayout);
+    this.hud.finishedEl.addEventListener('animationend', this._scheduleRaceLayout);
 
-    this.input = new InputSurface((held) => this.handlers.onInput?.(held));
+    this.input = new InputSurface((held, t) => this.handlers.onInput?.(held, t));
     this._keys = (e) => {
       if (e.code !== 'KeyM' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof Element && e.target.closest('input, textarea, select')) return;
@@ -170,6 +201,7 @@ export class UI {
 
     if (screen === 'race') {
       if (prev !== 'race') this.hud.reset();
+      this._scheduleRaceLayout();
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); // Space must not "click" a focused button
       this.fame.close();
       this.confirmer.modal.open && this.confirmer._answer(false);
@@ -239,7 +271,8 @@ export class UI {
   }
 
   /** @param {'connecting'|'online'|'offline'} status */
-  setConnection(status) {
+  setConnection(status, racing = false) {
+    if (racing) this.hud.setConnection(status);
     const el = this.connEl;
     if (el.dataset.status === status) return;
     el.dataset.status = status;
@@ -267,11 +300,6 @@ export class UI {
 
   trickToast(label, points) {
     this.hud.trickToast(label, points);
-  }
-
-  /** Additive: anchor trick toasts above the local rider (screen px). Cheap enough to call per frame. */
-  setTrickAnchor(x, y) {
-    this.hud.setTrickAnchor(x, y);
   }
 
   crashLabel(text) {
@@ -394,6 +422,9 @@ export class UI {
 
   destroy() {
     this.input.destroy();
+    this._raceLabelObserver.disconnect();
+    cancelAnimationFrame(this._raceLayoutFrame);
+    window.removeEventListener('resize', this._scheduleRaceLayout);
     window.removeEventListener('keydown', this._keys);
     this.root.replaceChildren();
   }

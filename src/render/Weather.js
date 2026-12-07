@@ -6,7 +6,6 @@
  *
  *   snow   multi-depth flakes drifting diagonally, gently swaying
  *   storm  rain streaks slanted by wind + camera motion (lightning is a flash in DayCycle)
- *   fog    drifting horizontal fog bands and an overall veil
  *   always a handful of slow motes so the air is never empty
  */
 import { createRandom } from '../math/random.js';
@@ -31,31 +30,6 @@ export class Weather {
     }
   }
 
-  /** Fog bands sitting low over the slope (drawn before riders so they sit "in" the scene). */
-  drawFog(ctx, atm, L) {
-    const fog = atm._fog ?? 0;
-    const base = 0.1 + fog * 0.55;
-    const col = hex(atm.skyBottom);
-    const t = L.t;
-    for (let i = 0; i < 3; i++) {
-      const y = L.h * (0.46 + i * 0.17) + Math.sin(t * 0.07 + i * 2) * L.h * 0.02;
-      const hh = L.h * (0.12 + 0.05 * i);
-      const a = base * (0.55 + 0.45 * Math.sin(t * 0.11 + i * 1.7));
-      if (a < 0.02) continue;
-      const g = ctx.createLinearGradient(0, y - hh, 0, y + hh);
-      g.addColorStop(0, rgba(col, 0));
-      g.addColorStop(0.5, rgba(col, a));
-      g.addColorStop(1, rgba(col, 0));
-      ctx.fillStyle = g;
-      ctx.fillRect(0, y - hh, L.w, hh * 2);
-    }
-    if (fog > 0.02) {
-      ctx.fillStyle = rgba(col, fog * 0.22);
-      ctx.fillRect(0, 0, L.w, L.h);
-    }
-  }
-
-  /** Falling stuff in front of everything. */
   /**
    * Falling snow in front of everything: soft round flakes at three depths (size, speed, sway
    * and parallax by depth), batched into one path per depth. Storm = the same snow driven by a

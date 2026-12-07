@@ -15,7 +15,7 @@ const QUALITY = [
 ];
 const QUALITY_NOTE = {
   auto: 'Adjusts itself to keep the game smooth.',
-  low: 'For older laptops and phones.',
+  low: 'Targets 30 fps with simpler effects.',
   medium: 'A middle ground.',
   high: 'Sharpest. Needs a good graphics card.',
 };

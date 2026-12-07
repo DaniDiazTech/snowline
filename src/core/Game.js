@@ -10,7 +10,7 @@
  * Also owns the player's preferences (graphics quality, volume, reduced effects), the first-run
  * how-to and contextual hints, rejoin-after-refresh, the leave/unload guards and the screen wake lock.
  */
-import { COUNTDOWN_MS, CROWDED_PLAYERS, DEFAULT_SETTINGS, FeatureType, NET_SEND_HZ, NET_SEND_HZ_CROWDED, PLAYER_COLORS, playerColor, PX_PER_M, Phase, RiderMode, SimEvent, TICK_MS } from '../contracts.js';
+import { COUNTDOWN_MS, CROWDED_PLAYERS, DEFAULT_SETTINGS, FeatureType, GO_CUE_MS, NET_SEND_HZ, NET_SEND_HZ_CROWDED, PLAYER_COLORS, playerColor, PX_PER_M, Phase, RiderMode, SimEvent, TICK_MS } from '../contracts.js';
 import { randomSeed } from '../math/random.js';
 import { generateCourse } from '../world/Course.js';
 import { Room } from '../net/Room.js';
@@ -28,8 +28,9 @@ const QUALITIES = ['auto', 'low', 'medium', 'high'];
 /** Contextual hints run during this many first races. */
 const HINT_RACES = 2;
 const HINT_GAP_MS = 3500;
+const LOW_FRAME_MS = 1000 / 30;
 /** Backdrop frame interval when it may be throttled (≈ 30 fps). */
-const BACKDROP_FRAME_MS = 1000 / 30 - 2;
+const BACKDROP_FRAME_MS = LOW_FRAME_MS - 2;
 const NET_SEND_MS = 1000 / NET_SEND_HZ;
 /** Start-line spacing is compressed above this many riders so the last slot stays near the gate. */
 const FULL_GRID_SLOTS = 12;
@@ -153,11 +154,14 @@ export class Game {
     this.modalOpen = false;
     this.backdropPausedAt = 0;
     this.lastBackdropDraw = 0;
+    this.lastRaceDraw = 0;
+    this.nextRaceFrame = null;
+    this.renderEvents = [];
     this.wakeLock = null;
     /** display labels of the tricks in the live combo (see comboView) */
     this.comboLabels = [];
     this.comboViewObj = { points: 0, mult: 0, tricks: this.comboLabels };
-    this.fps = { ema: 16.7, shownAt: 0, on: params.has('fps') && params.get('fps') !== '0' };
+    this.fps = { shownAt: 0, on: params.has('fps') && params.get('fps') !== '0' };
     this.spectate = null;
     this.phase = Phase.HOME;
     /** @type {Room|null} */
@@ -294,7 +298,7 @@ export class Game {
   qualityInfo() {
     const q = this.renderer.quality;
     if (!q) return null;
-    return { mode: q.mode, name: q.name, pixelDensity: q.pixelDensity, fps: Math.round(1000 / this.fps.ema) };
+    return { mode: q.mode, name: q.name, pixelDensity: q.pixelDensity, fps: q.fps };
   }
 
   setModalOpen(open) {
@@ -364,8 +368,10 @@ export class Game {
     on('settings', () => this.refreshLobby());
     on('start', (info) => this.beginRace(info));
     on('state', ({ id, net, recvMs }) => {
-      if (this.race) this.race.pushRemoteState(id, net, recvMs);
-      else if (this.spectate && Array.isArray(net) && Number.isFinite(net[1])) this.spectate.xs.set(id, net[1]);
+      if (this.race) {
+        this.race.pushRemoteState(id, net, recvMs);
+        if (room.status === 'online') this.pendingRankPeers?.delete(id);
+      } else if (this.spectate && Array.isArray(net) && Number.isFinite(net[1])) this.spectate.xs.set(id, net[1]);
     });
     on('finish', (report) => {
       if (!this.race && this.spectate && report.timeMs >= 0) this.spectate.finished.set(report.id, report.timeMs);
@@ -468,17 +474,20 @@ export class Game {
   onStatus(status) {
     const prev = this.connStatus;
     this.connStatus = status;
-    this.ui.setConnection(status);
-    if (prev === status) return;
     const racing = this.race && !this.practice && this.phase !== Phase.RESULTS;
-    if (status === 'offline' || status === 'connecting') {
-      if (prev === 'online') {
-        if (racing) this.ui.announce('Connection lost. Keep riding while it reconnects', 'bad');
-        else this.ui.notify?.('Connection lost. Reconnecting…', 'bad');
+    this.ui.setConnection(status, racing);
+    if (racing && status !== 'online' && (prev === 'online' || !this.pendingRankPeers)) {
+      this.pendingRankPeers = new Set();
+      for (const [id, peer] of this.race.remotes) {
+        if (!peer.gone && !this.race.finishTimes.has(id)) this.pendingRankPeers.add(id);
       }
+      this.callout.shown = this.callout.pending = 0;
+    }
+    if (prev === status || racing) return;
+    if (status === 'offline' || status === 'connecting') {
+      if (prev === 'online') this.ui.notify?.('Connection lost. Reconnecting…', 'bad');
     } else if (status === 'online' && prev && prev !== 'online') {
-      if (racing) this.ui.announce('Back online', 'good');
-      else this.ui.notify?.('Back online', 'good');
+      this.ui.notify?.('Back online', 'good');
     }
   }
 
@@ -509,11 +518,16 @@ export class Game {
     for (const id of this.knownIds) if (!ids.has(id)) this.audio.ui('leave');
     this.knownIds = ids;
     if (this.race && !this.practice) {
+      const raceIds = this.room.race?.ids;
       for (const p of players) {
-        if (p.id !== this.room.selfId && this.race.remotes.has(p.id)) this.race.addRemote(p);
+        if (p.id !== this.room.selfId && (this.race.remotes.has(p.id) || raceIds?.includes(p.id))) this.race.addRemote(p);
       }
+      if (this.phase === Phase.COUNTDOWN) this.updateStartGrid(this.race);
       // Riders who left or lost their connection stop being drawn and ranked.
-      for (const [id, remote] of this.race.remotes) remote.gone = !players.some((p) => p.id === id && p.connected);
+      for (const [id, remote] of this.race.remotes) {
+        remote.gone = !players.some((p) => p.id === id && p.connected);
+        if (remote.gone) this.pendingRankPeers?.delete(id);
+      }
       if (this.staleRace()) return this.showLobby();
     }
     this.refreshLobby();
@@ -677,6 +691,9 @@ export class Game {
 
   enterRace(race) {
     this.race = race;
+    this.lastRaceDraw = 0;
+    this.nextRaceFrame = null;
+    this.renderEvents.length = 0;
     this.comboLabels.length = 0;
     this.backdrop = null;
     this.lastResults = null;
@@ -685,6 +702,8 @@ export class Game {
     this.finalStretch = false;
     this.practiceEndAt = 0;
     this.callout = { shown: 0, pending: 0, since: 0, lastAt: -1e9 };
+    this.pendingRankPeers = null;
+    this.finishAwaitingRank = false;
     this.posAt = 0;
     this.places = new Map();
     this.finishCount = 0;
@@ -694,16 +713,12 @@ export class Game {
     this.watching = false;
     this.focusId = null;
     this.phase = Phase.COUNTDOWN;
-    // Start-line slots: everyone lines up behind the gate in a stable order.
-    const ids = [race.local.id, ...race.remotes.keys(), ...race.bots.map((b) => b.id)].sort();
-    const slotStep = Math.min(1, FULL_GRID_SLOTS / ids.length); // 30 riders fit in the length of 12
-    this.slots = new Map(ids.map((id, i) => [id, i * slotStep]));
-    // Crowded rooms broadcast at half rate (see NET_SEND_HZ_CROWDED in contracts.js).
-    this.sendMs = 1 + race.remotes.size > CROWDED_PLAYERS ? 1000 / NET_SEND_HZ_CROWDED : NET_SEND_MS;
+    this.updateStartGrid(race);
     this.renderer.setCourse(race.course);
     this.ui.resetRace();
     this.ui.setRiderColor?.(race.local.colorIndex);
     this.ui.show('race');
+    if (!this.practice && this.room) this.onStatus(this.room.status);
     this.audio.startMusic('race');
     this.setWakeLock(true);
     this.startHints();
@@ -761,6 +776,7 @@ export class Game {
     const race = this.race;
     if (!race || this.practice) return;
     race.noteFinish(report.id, report.timeMs);
+    if (report.timeMs >= 0) this.pendingRankPeers?.delete(report.id);
     if (report.id === this.room.selfId || report.timeMs < 0) return;
     const place = [...race.finishTimes.values()].filter((t) => t < report.timeMs).length + 1;
     this.ui.announce(`${report.name} finished ${ordinal(place)}`, 'info');
@@ -783,7 +799,7 @@ export class Game {
     return v;
   }
 
-  handleEvent(event) {
+  handleEvent(event, nextEvent) {
     const { type, data } = event;
     this.audio.onSimEvent(event);
     if (this.hintState) {
@@ -794,12 +810,10 @@ export class Game {
     if (type === SimEvent.TRICK) {
       this.comboLabels.push(data.label);
       this.ui.trickToast(data.label, data.points);
-    }
-    else if (type === SimEvent.COMBO) this.pendingCombo = data;
-    else if (type === SimEvent.BOOST) {
-      const c = this.pendingCombo;
-      this.ui.comboBanked(c?.total ?? 0, c?.mult ?? 1, data.level);
-      this.pendingCombo = null;
+    } else if (type === SimEvent.COMBO) {
+      const boostLevel = nextEvent?.type === SimEvent.BOOST ? nextEvent.data.level : 0;
+      this.comboLabels.length = 0;
+      this.ui.comboBanked(data.total, data.mult, boostLevel);
     } else if (type === SimEvent.RESCUE_START) this.ui.announce('Fell in. The balloon costs you 3 s', 'bad');
     else if (type === SimEvent.PICKUP && POWER_NAMES[data?.kind]) this.ui.announce(POWER_NAMES[data.kind], 'good');
     else if (type === SimEvent.CRASH && CRASH_REASONS[data?.cause]) this.ui.crashLabel?.(CRASH_REASONS[data.cause]);
@@ -813,7 +827,8 @@ export class Game {
     if (this.phase === Phase.RESULTS) return; // crossed the line after the race was called
     const race = this.race;
     const report = race.localReport();
-    const place = [...race.finishTimes.entries()].filter(([id, t]) => id !== race.local.id && t < report.timeMs).length + 1;
+    this.finishAwaitingRank = !this.liveRankAvailable();
+    const place = this.finishAwaitingRank ? 0 : race.position();
     this.ui.setFinished(place, report.timeMs);
     this.audio.ui(place === 1 ? 'win' : 'finish');
     if (this.practice) this.practiceEndAt = performance.now() + PRACTICE_GRACE_MS;
@@ -826,6 +841,11 @@ export class Game {
   showResults(results) {
     if (!this.race) return; // joined mid-race: stay in the lobby
     if (!this.practice && results.raceId !== this.raceId) return this.showLobby(); // not the race we rode
+    // Only the host saves the first human finisher in a room race.
+    const humans = results.ranking.filter((r) => !r.id.startsWith('bot:'));
+    const winner = humans.find((r) => r.timeMs >= 0);
+    const room = this.practice ? null : this.room;
+    this.saved = room?.isHost && winner ? 'pending' : null;
     this.lastResults = results;
     this.phase = Phase.RESULTS;
     this.ui.setCountdown(null);
@@ -833,16 +853,7 @@ export class Game {
     this.ui.show('results');
     this.audio.startMusic('results');
     this.setWakeLock(false);
-    // The hall of fame is for people: the first human across the line, in room races only.
-    const humans = results.ranking.filter((r) => !r.id.startsWith('bot:'));
-    const winner = humans.find((r) => r.timeMs >= 0);
-    if (this.practice || !winner || !this.room.isHost) {
-      this.saved = null;
-      this.pushResults();
-      return;
-    }
-    // Only the host writes, so one race is stored exactly once.
-    const room = this.room;
+    if (!room?.isHost || !winner) return;
     this.store
       .add({
         name: winner.name,
@@ -879,15 +890,14 @@ export class Game {
 
   /* ---------------------------------- frame ---------------------------------- */
 
-  frame(dtMs) {
+  frame(dtMs, slot) {
     const now = performance.now();
-    if (dtMs > 0 && dtMs < 250) this.fps.ema += (dtMs - this.fps.ema) * 0.05;
     if (this.fps.on && now - this.fps.shownAt > 500) {
       this.fps.shownAt = now;
       const q = this.renderer.quality;
-      this.ui.setFps?.(`${Math.round(1000 / this.fps.ema)} fps${q ? ` · ${q.name} · ${(+q.pixelDensity || 1).toFixed(2)}×` : ''}`);
+      if (q?.fps) this.ui.setFps?.(`${q.fps} fps · ${q.name} · ${q.pixelDensity.toFixed(2)}×`);
     }
-    if (this.race) this.raceFrame(now, dtMs);
+    if (this.race) this.raceFrame(now, dtMs, slot);
     else if (!this.backdropFrame(now, dtMs)) return;
     const night = this.renderer.atmosphere?.night ?? 0;
     if (Math.abs(night - this.lastTone) > 0.04) {
@@ -936,10 +946,16 @@ export class Game {
     return true;
   }
 
-  raceFrame(now, dtMs) {
+  updateStartGrid(race) {
+    const ids = [race.local.id, ...race.remotes.keys(), ...race.bots.map((b) => b.id)].sort();
+    const slotStep = Math.min(1, FULL_GRID_SLOTS / ids.length);
+    this.slots = new Map(ids.map((id, i) => [id, i * slotStep]));
+    this.sendMs = 1 + race.remotes.size > CROWDED_PLAYERS ? 1000 / NET_SEND_HZ_CROWDED : NET_SEND_MS;
+  }
+
+  raceFrame(now, dtMs, slot) {
     const race = this.race;
     const room = this.practice ? null : this.room;
-    if (typeof this.renderer.setFrameInterval === 'function') this.renderer.setFrameInterval(0);
 
     // Countdown
     if (!race.started) {
@@ -965,11 +981,11 @@ export class Game {
     let events = race.drainEvents();
     // After a long stall (hidden tab) the catch-up produces a pile of events: only the finish matters.
     if (race.catchingUp || events.length > 24) events = events.filter((e) => e.type === SimEvent.FINISH);
-    for (const e of events) this.handleEvent(e);
+    for (let i = 0; i < events.length; i++) this.handleEvent(events[i], events[i + 1]);
     this.hintFrame(race, dtMs);
     for (const report of race.drainBotFinishes()) room?.reportFinish(report);
 
-    // Network: latest state, 12 times a second (also on the start line, so ghosts line up).
+    // Send the latest state at the room cadence, including during the countdown.
     const sendMs = this.sendMs || NET_SEND_MS;
     if (room && now - this.lastSendMs >= sendMs) {
       this.lastSendMs = now - this.lastSendMs > 2 * sendMs ? now : this.lastSendMs + sendMs;
@@ -982,30 +998,65 @@ export class Game {
       if (allIn || now >= this.practiceEndAt) this.showResults(race.localResults());
     }
 
-    const { local, others } = race.views(now, this.slots);
-    const rows = race.standings();
-    if (now - this.posAt > 200) {
-      this.posAt = now;
-      this.places = race.notePositions(rows);
-      this.calloutFrame(now, race, rows);
-    }
-    const gaps = race.gaps(rows);
-    this.spectateFrame(now, race, others);
-    this.renderer.draw({ timeMs: race.timeMs, dtMs, local, others, events, phase: this.phase, cinematic: false, markers: this.phase === Phase.RESULTS ? undefined : this.offscreenMarkers(gaps, others), focusId: this.focusId ?? undefined });
+    this.renderEvents.push(...events);
+    const renderDt = this.raceRenderDelta(now, dtMs, slot);
+    if (renderDt !== null) this.presentRace(now, renderDt, race);
 
     const s = race.state;
     const atm = this.renderer.atmosphere;
     this.audio.update({ speed: s.speed, mode: s.mode, boostLevel: s.boostT > 0 ? s.boostLevel : 0, night: atm.night, weather: atm.weather, weatherAmt: atm.weatherAmt, flash: atm.flash });
+  }
+
+  /** Low quality presents every second slot of the display clock. */
+  raceRenderDelta(now, dtMs, slot) {
+    const interval = this.renderer.quality?.mode === 'low' ? LOW_FRAME_MS : 0;
+    if (interval) {
+      const due = this.nextRaceFrame ?? slot;
+      if (slot < due) return null;
+      const steps = 1 + Math.floor((slot - due) / 2);
+      this.nextRaceFrame = due + steps * 2;
+    } else {
+      this.nextRaceFrame = null;
+    }
+    this.renderer.setFrameInterval?.(interval);
+    const previous = this.lastRaceDraw;
+    this.lastRaceDraw = now;
+    const elapsed = now - previous;
+    return previous && elapsed < 250 ? elapsed : dtMs;
+  }
+
+  presentRace(now, dtMs, race) {
+    const { local, others } = race.views(now, this.slots);
+    const rows = race.standings();
+    const ranking = this.liveRankAvailable();
+    const position = ranking ? race.position(rows) : 0;
+    if (ranking && now - this.posAt > 200) {
+      this.posAt = now;
+      this.places = race.notePositions(rows);
+      this.calloutFrame(now, race, rows);
+    }
+    const gaps = ranking ? race.gaps(rows) : null;
+    this.spectateFrame(now, race, others);
+    this.renderer.draw({
+      timeMs: race.timeMs, dtMs, local, others, events: this.renderEvents, phase: this.phase, cinematic: false,
+      startSignal: now < race.goAtMs + GO_CUE_MS ? this.countdownShown ?? undefined : undefined,
+      markers: this.phase === Phase.RESULTS || !gaps ? undefined : this.offscreenMarkers(gaps, others),
+      labelBounds: this.ui.raceLabelBounds, focusId: this.focusId ?? undefined,
+    });
+    this.renderEvents.length = 0;
 
     if (this.phase !== Phase.RESULTS) {
+      const s = race.state;
+      if (position && this.finishAwaitingRank) {
+        this.finishAwaitingRank = false;
+        this.ui.setFinished(position, s.finishTick * TICK_MS);
+      }
       this.closingFrame(now, race);
-      const anchor = this.renderer.worldToScreen(local.x, local.y);
-      this.ui.setTrickAnchor(anchor.x, anchor.y);
       this.ui.updateHud({
         timeMs: race.finished ? s.finishTick * TICK_MS : race.timeMs,
         speedMps: Math.abs(s.vx) / PX_PER_M, // horizontal: what gets you down the mountain
         progress: s.progress,
-        position: race.position(rows),
+        position,
         total: rows.length,
         scarf: s.scarf,
         boostT: s.boostT,
@@ -1017,7 +1068,7 @@ export class Game {
         coins: s.stats.coins,
         racers: rows,
         gaps,
-        tailwind: !race.finished && race.localAssist > 0.3,
+        tailwind: ranking && !race.finished && race.localAssist > 0.3,
       });
       if (!this.finalStretch && s.progress > 0.88 && !race.finished) {
         this.finalStretch = true;
@@ -1027,6 +1078,10 @@ export class Game {
   }
 
   /* ------------------------------ race extras ------------------------------- */
+
+  liveRankAvailable() {
+    return this.practice || !this.room || (this.room.status === 'online' && !this.pendingRankPeers?.size);
+  }
 
   /** "Passed Maya · 2nd" / "Paz passed you · 3rd" once a new place has held for a moment; photo finishes. */
   calloutFrame(now, race, rows) {
@@ -1155,6 +1210,7 @@ export class Game {
 
   resize() {
     this.renderer.resize(window.innerWidth, window.innerHeight);
+    this.nextRaceFrame = null;
   }
 
   /* ------------------------------ page lifecycle ------------------------------ */

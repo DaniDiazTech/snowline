@@ -14,6 +14,7 @@
  *   mode=rescue&ru=<ms after lift start (0..3000, >3000 = set down)>   scripted pit rescue (near=chasm)
  *   x=<world x>   POSE mode: put the local rider at x (instead of simulating)
  *   mode=air|grind|ground|crashed|idle|finished   pose mode (with x)
+ *   signal=3|2|1|go   start gate cue in pose mode
  *   air=<px>      height above ground for mode=air (default 170)
  *   speed=<px/s>  pose speed (default 500 = cruising)
  *   crouch= scarf= angle=     pose overrides (angle in degrees)
@@ -25,9 +26,10 @@
  *   spread=<px> markers=1 focus=<ghost id e.g. g1>   pack markers / spectate tests
  *   ghosts=<n>    number of other riders (bots)
  *   freeze=1      render a deterministic warm-up, then stop (for screenshots)
- *   rate=<k>      live playback speed multiplier
+ *   rate=<k>      live playback speed multiplier (scripted sequences start at lt, ct, ft or ru)
  *   cinematic=1   home/lobby camera
  *   mock=1        force the mock course/rider
+ *   view=canvas   use Canvas2D for comparison
  *   perf=1        frame-time overlay (also exposed as window.__perf)
  *   camzoom=<k>  extra camera magnification (close-ups of the rider)
  *   slot=<0..35>  local rider's colour slot (colour × scarf pattern); ghosts cycle through the patterns
@@ -35,7 +37,10 @@
  *   quality=auto|high|medium|low   renderer quality (frozen shots default to high)
  *   dpr=<n>       pixel density (default devicePixelRatio, max 2)
  */
+import { loadPlayCanvas } from '../src/render/loadPlayCanvas.js';
+import { animateAt60 } from '../src/render/FrameClock.js';
 import { Renderer } from '../src/render/Renderer.js';
+import { TrailScenery } from '../src/render/TrailScenery.js';
 import { surfaceY } from '../src/render/TerrainRenderer.js';
 import { generateMockCourse } from './mockCourse.js';
 import { MockRider } from './mockRider.js';
@@ -87,7 +92,7 @@ function viewOf(state, id, i, isLocal) {
 }
 
 async function main() {
-  const mods = await loadModules();
+  const [mods, gpu] = await Promise.all([loadModules(), loadPlayCanvas(Q)]);
   const settings = {
     ...DEFAULT_SETTINGS,
     weather: Q.get('weather') || 'clear',
@@ -112,10 +117,12 @@ async function main() {
   if (Q.has('near') && !Q.has('x')) {
     const what = Q.get('near');
     const nth = num('nth', 0);
+    const scenery = new TrailScenery(course);
+    const decor = gpu ? scenery.items : scenery.canvasItems;
     const list = [
       ...course.features.filter((f) => f.type === what || f.kind === what),
-      ...course.decor.filter((d) => d.type === what),
-    ].filter((o) => o.x > course.startX + 200).sort((a, b) => a.x - b.x);
+      ...decor.filter((d) => d.type === what),
+    ].filter((o) => what === 'startGate' || o.x > course.startX + 200).sort((a, b) => a.x - b.x);
     const o = list[Math.min(nth, list.length - 1)];
     if (o) Q.set('x', String((o.x0 ?? o.x) + num('dx', -260)));
     else console.warn('[harness] near: nothing of type', what);
@@ -272,7 +279,7 @@ async function main() {
         st = { ...base, x, y: course.heightAt(x), vx: F.sp * Math.cos(F.a0), vy: F.sp * Math.sin(F.a0), angle: Math.atan(course.slopeAt(x)), crouch: 0.15 };
       } else if (t < F.T) {
         const [x, y, vx, vy, ang] = F.pts[Math.min(F.pts.length - 1, Math.floor(t / F.DT))];
-        st = { ...base, mode: RiderMode.AIR, x, y, vx, vy, angle: ang, crouch: 0.2 };
+        st = { ...base, mode: RiderMode.AIR, x, y, vx, vy, angle: ang, crouch: t >= 0.06 && t < F.tr ? 1 : 0.35 };
       } else {
         const [xl, , vxl] = F.pts[F.pts.length - 1];
         const x = xl + vxl * (t - F.T);
@@ -345,7 +352,6 @@ async function main() {
   if (showPerf) perfEl.style.display = 'block';
   const samples = [];
   const frameGaps = [];
-  let lastNow = 0;
   window.__perf = null;
   window.__info = { usingReal, useSim: !!useSim };
 
@@ -353,28 +359,32 @@ async function main() {
   new p5((p) => {
     let renderer;
     let raceMs = 0;
+    let prevRel = -Infinity;
+    const seqStart = seqMode ? seqRel() : 0;
     let acc = 0;
+    let frames = 0;
     p.setup = () => {
+      p.noLoop();
       p.createCanvas(window.innerWidth, window.innerHeight);
       p.pixelDensity(Math.min(2, num('dpr', window.devicePixelRatio || 1)));
-      renderer = new Renderer(p, course);
+      renderer = new Renderer(p, course, gpu);
       renderer.camera.debugZoom = num('camzoom', 1);
       // screenshots are always rendered at full quality; live runs use the governor unless quality= is given
       renderer.setQuality(Q.get('quality') || (freeze ? 'high' : 'auto'));
       if (Q.get('reduced') === '1') renderer.setReducedEffects(true);
       window.__renderer = renderer;
-      if (freeze) {
-        p.noLoop();
-        renderFrozen();
-      }
+      if (freeze) renderFrozen();
+      else animateAt60(drawLive);
     };
 
+    const signal = Q.get('signal');
+    const startSignal = signal === 'go' ? 'GO' : /^[123]$/.test(signal) ? Number(signal) : undefined;
     const framePose = (timeMs, dtMs, events) => {
       const x = num('x', course.startX + 500);
       const local = poseView(x, 0, timeMs);
       const others = [];
       for (let i = 1; i <= nGhosts; i++) others.push(poseView(x, i, timeMs));
-      const fr = { timeMs, dtMs, local, others, events, phase: 'racing', cinematic: Q.get('cinematic') === '1' };
+      const fr = { timeMs, dtMs, local, others, events, phase: 'racing', startSignal, cinematic: Q.get('cinematic') === '1' };
       if (Q.get('markers') === '1') fr.markers = others.map((o) => ({ id: o.id, gapS: (o.x - local.x) / Math.max(200, Math.abs(local.vx)) }));
       if (Q.has('focus')) fr.focusId = Q.get('focus');
       return fr;
@@ -386,6 +396,15 @@ async function main() {
       const events = pendingEvents;
       pendingEvents = [];
       return { timeMs, dtMs, local, others, events, phase: 'racing', cinematic: Q.get('cinematic') === '1' };
+    };
+
+    const frameSequence = (timeMs, dtMs, rel) => {
+      const local = seqView(rel, 0);
+      const others = [];
+      for (let i = 1; i <= nGhosts; i++) others.push(seqView(rel + 120 * i, i));
+      const event = seqEvent(prevRel, rel);
+      prevRel = rel;
+      return { timeMs, dtMs, local, others, events: event ? [event] : [], phase: 'racing' };
     };
 
     const eventFor = (name, v) => {
@@ -414,16 +433,9 @@ async function main() {
       const t0 = pose ? targetMs - warm : Math.max(0, targetMs - warm);
       if (seqMode) {
         const frames = Math.round(warm / dtMs);
-        const endRel = seqRel();
-        let prevRel = -1e9;
         for (let k = 0; k <= frames; k++) {
-          const rel = endRel - (frames - k) * dtMs;
-          const local = seqView(rel, 0);
-          const others = [];
-          for (let i = 1; i <= nGhosts; i++) others.push(seqView(rel + 120 * i, i));
-          const ev = seqEvent(prevRel, rel);
-          prevRel = rel;
-          renderer.draw({ timeMs: t0 + k * dtMs, dtMs, local, others, events: ev ? [ev] : [], phase: 'racing' });
+          const rel = seqStart - (frames - k) * dtMs;
+          renderer.draw(frameSequence(t0 + k * dtMs, dtMs, rel));
         }
       } else if (Q.has('scen') && useSim) {
         // ---- scripted REAL-sim scenario, frozen at an exact offset from a sim event ----
@@ -519,15 +531,15 @@ async function main() {
       document.title = 'ready';
     };
 
-    p.draw = () => {
-      // p5 calls draw() once after setup even with noLoop(): a frozen frame must stay as rendered
-      if (freeze) return;
-      const now = performance.now();
-      const dtMs = lastNow ? Math.min(100, now - lastNow) : 16.7;
-      if (lastNow) frameGaps.push(now - lastNow);
-      lastNow = now;
+    const drawLive = (elapsed) => {
+      const dtMs = Math.min(100, elapsed);
+      if (frames > 0) frameGaps.push(elapsed);
       let f;
-      if (pose) {
+      if (seqMode) {
+        const elapsed = dtMs * rate;
+        raceMs += elapsed;
+        f = frameSequence(targetMs + raceMs, elapsed, seqStart + raceMs);
+      } else if (pose) {
         raceMs += dtMs * rate;
         if (raceMs < targetMs) raceMs = targetMs;
         // in live pose mode the rider moves forward from x
@@ -554,7 +566,7 @@ async function main() {
       samples.push(renderer.lastDrawMs);
       if (samples.length > 240) samples.shift();
       if (frameGaps.length > 240) frameGaps.shift();
-      if (p.frameCount % 15 === 0) {
+      if (++frames % 15 === 0) {
         const s = [...samples].sort((a, b) => a - b);
         const g = [...frameGaps].sort((a, b) => a - b);
         const avg = s.reduce((a, b) => a + b, 0) / s.length;
@@ -573,7 +585,7 @@ async function main() {
     };
 
     p.windowResized = () => {
-      p.resizeCanvas(window.innerWidth, window.innerHeight);
+      p.resizeCanvas(window.innerWidth, window.innerHeight, true);
       renderer.resize(p.width, p.height);
       if (freeze) renderFrozen();
     };

@@ -1,6 +1,6 @@
 # Snowline
 
-A multiplayer downhill race in the spirit of *Alto's Adventure*, made with p5.js and plain ES modules for the Visual Computing course at UNAL.
+An illustrated multiplayer snowboard race for the web, originally built for the Visual Computing course at UNAL. PlayCanvas draws the course and riders in a 2D side view.
 Create a room, share the code and race your friends down the same mountain. First to the finish line wins.
 
 Play it at https://danidiaztech.github.io/snowline/
@@ -59,7 +59,7 @@ If you refresh the page while in a room, the home screen shows a "Rejoin as <nam
 
 ## Running smoothly
 
-Graphics on Auto watches the frame rate and lowers the resolution and effects on slower laptops and phones. On an old machine, pick Low. Muting the sound or switching tabs stops the audio engine. The scene behind the menus runs lighter than a race and stops while a dialog is open. Add `?fps=1` to the URL to see the frame rate and the quality level in a corner.
+Graphics on Auto watches the frame rate and lowers the resolution and effects on slower laptops and phones. Low simplifies the effects and targets 30 FPS during a race. The race simulation still runs at 60 Hz. Muting the sound or switching tabs stops the audio engine. The scene behind the menus runs lighter than a race and stops while a dialog is open. Add `?fps=1` to the URL to see the presentation rate and quality level in a corner.
 
 ## Day, night and weather
 
@@ -100,4 +100,12 @@ npx http-server . -p 8080 -c-1
 
 Add `?net=local` to play across several tabs of one browser with no internet. `?tutorial=1` forces the first-run how-to (it is skipped in `?net=local` and `?auto=` test sessions).
 
-Libraries: [p5.js](https://p5js.org) and [MQTT.js](https://github.com/mqttjs/MQTT.js), both in `lib/`.
+### PlayCanvas rendering
+
+Open `http://localhost:8080/?seed=7&startTime=dusk&weather=clear` and choose **Practice solo**. PlayCanvas and WebGL 2 draw the illustrated world, including the sky, terrain, scenery, course features, riders, and weather. The snow, ramps, and grind surfaces use the same generated course as the simulation.
+
+The menu and race can start in Canvas2D while PlayCanvas loads. PlayCanvas takes over drawing as soon as its first frame is ready. If the download fails or WebGL 2 is unavailable, Canvas2D keeps drawing. Add `?view=canvas` to compare the renderers. For a repeatable shot, use `dev/render.html?seed=7&start=dusk&freeze=1&x=4200`. See the [visual direction and review scenes](docs/VISUAL-DIRECTION.md).
+
+The game uses vendored [MQTT.js](https://github.com/mqttjs/MQTT.js) and the WebGL drawing classes from [PlayCanvas 2.24.3](https://www.npmjs.com/package/playcanvas/v/2.24.3). The latter are distributed under [the MIT license](lib/playcanvas.LICENSE). The render review harness also uses vendored [p5.js](https://p5js.org).
+
+The static site also includes the Fredoka and Nunito web fonts under the SIL Open Font License. The [Fredoka notice](assets/fonts/fredoka-OFL.txt) and [Nunito notice](assets/fonts/nunito-OFL.txt) ship with the fonts. Online rooms use the multiplayer brokers as usual.

@@ -16,11 +16,16 @@ export class ResultsView {
     this.metaEl = h('p', { class: 'eyebrow results__meta', 'data-testid': 'results-meta' });
     this.winnerEl = h('h2', { class: 'results__winner', 'data-testid': 'results-winner' });
     this.winTimeEl = h('p', { class: 'results__time' });
+    this.personal = h('section', { class: 'results__personal', 'aria-label': 'Your result', 'data-testid': 'personal-result', hidden: true },
+      h('h3', { class: 'section-title' }, 'Your result')
+    );
+    this.personalStats = h('dl', { class: 'personal-stats' });
+    this.personal.append(this.personalStats);
     this.podium = h('div', { class: 'podium', 'data-testid': 'podium' });
     this.awardsEl = h('div', { class: 'awards', 'data-testid': 'awards' });
-    const hero = h('div', { class: 'results__hero reveal', style: { '--d': '0ms' } }, this.metaEl, this.winnerEl, this.winTimeEl, this.awardsEl, this.podium);
+    const hero = h('div', { class: 'results__hero reveal', style: { '--d': '0ms' } }, this.metaEl, this.winnerEl, this.winTimeEl, this.personal, this.podium, this.awardsEl);
 
-    this.saveEl = h('span', { class: 'chip', 'data-testid': 'save-status' });
+    this.saveEl = h('span', { class: 'chip', role: 'status', 'data-testid': 'save-status' });
     this.list = h('ol', { class: 'ranking', 'data-testid': 'results-list' });
     const head = h(
       'div',
@@ -43,7 +48,7 @@ export class ResultsView {
 
     const card = h(
       'div',
-      { class: 'glass results__card reveal', style: { '--d': '140ms' } },
+      { class: 'menu-panel results__card reveal', style: { '--d': '140ms' } },
       h('div', { class: 'section-head' }, h('h3', { class: 'section-title' }, 'Ranking'), this.saveEl),
       head,
       this.list,
@@ -62,7 +67,29 @@ export class ResultsView {
    * @param {boolean} [v.practice] @param {string} [v.hostName]
    */
   setResults({ results, selfId, isHost, saved, awards = [], journey = '', practice = false, hostName = '' }) {
-    this.last = { results, selfId, isHost, saved, awards, journey, practice, hostName };
+    const previous = this.last;
+    if (!previous || previous.results !== results || previous.selfId !== selfId) {
+      this.renderStandings(results, selfId);
+    }
+    if (previous?.awards !== awards) this.renderAwards(awards);
+    this.last = { results, selfId, awards };
+
+    const saveText = SAVE_TEXT[saved] || '';
+    if (this.saveEl.textContent !== saveText) this.saveEl.textContent = saveText;
+    this.saveEl.dataset.state = saved || '';
+    this.saveEl.hidden = !saveText || !(results?.ranking?.[0]?.timeMs >= 0);
+
+    this.againBtn.hidden = !isHost;
+    this.againBtn.firstChild.textContent = practice ? 'Race again' : 'Rematch';
+    this.settingsBtn.hidden = !isHost || practice;
+    this.backBtn.hidden = !!isHost;
+    this.guestHint.hidden = !!isHost;
+    this.guestHint.textContent = isHost ? '' : `${hostName || 'The host'} can start the rematch.`;
+    this.journeyEl.textContent = journey;
+    this.journeyEl.hidden = !journey;
+  }
+
+  renderStandings(results, selfId) {
     const ranking = results?.ranking || [];
     const settings = results?.settings || {};
     const winner = ranking[0];
@@ -93,9 +120,11 @@ export class ResultsView {
           'div',
           { class: `podium__step podium__step--${i + 1} ${r.id === selfId ? 'is-self' : ''}`, style: { '--c': playerColor(r.colorIndex), '--scarf': playerColor(r.colorIndex) }, 'data-testid': `podium-${i + 1}` },
           h('span', { class: 'podium__rider' }, rider),
-          h('span', { class: 'podium__name' }, r.name),
-          h('span', { class: 'podium__time' }, formatTime(r.timeMs)),
-          h('span', { class: 'podium__block' }, h('span', { class: 'podium__place' }, String(i + 1), h('sup', {}, ordinalSuffix(i + 1))))
+          h('div', { class: 'podium__block' },
+            h('span', { class: 'podium__place' }, String(i + 1), h('sup', {}, ordinalSuffix(i + 1))),
+            h('span', { class: 'podium__name' }, r.name),
+            h('span', { class: 'podium__time' }, formatTime(r.timeMs))
+          )
         );
       })
     );
@@ -103,11 +132,13 @@ export class ResultsView {
 
     // ranking
     let place = 0;
+    let personal = null;
     this.list.replaceChildren(
       ...ranking.map((r, i) => {
         const dnf = !(r.timeMs >= 0);
         if (!dnf) place++;
         const self = r.id === selfId;
+        if (self) personal = { rider: r, place: dnf ? 0 : place };
         const gap = !dnf && winnerTime >= 0 && i > 0 ? formatGap(r.timeMs - winnerTime) : '';
         return h(
           'li',
@@ -121,25 +152,34 @@ export class ResultsView {
         );
       })
     );
+    this.renderPersonal(personal);
+  }
 
-    this.saveEl.textContent = SAVE_TEXT[saved] || '';
-    this.saveEl.dataset.state = saved || '';
-    this.saveEl.hidden = !SAVE_TEXT[saved] || winnerTime < 0;
+  renderPersonal(result) {
+    this.personal.hidden = !result;
+    this.winTimeEl.hidden = !!result;
+    if (!result) return;
+    const { rider, place } = result;
+    const stats = place
+      ? [['Place', ordinal(place)], ['Time', formatTime(rider.timeMs)]]
+      : [['Status', 'DNF'], ['Course', `${Math.round((rider.progress || 0) * 100)}%`]];
+    stats.push(['Score', (rider.stats?.score ?? 0).toLocaleString('en-US')]);
+    this.personal.style.setProperty('--c', playerColor(rider.colorIndex));
+    this.personalStats.replaceChildren(...stats.map(([label, value]) =>
+      h('div', {}, h('dt', {}, label), h('dd', {}, value))
+    ));
+  }
 
-    this.againBtn.hidden = !isHost;
-    this.againBtn.firstChild.textContent = practice ? 'Race again' : 'Rematch';
-    this.settingsBtn.hidden = !isHost || practice;
-    this.backBtn.hidden = !!isHost;
-    this.guestHint.hidden = !!isHost;
-    this.guestHint.textContent = isHost ? '' : `${hostName || 'The host'} can start the rematch.`;
-
+  renderAwards(awards) {
     this.awardsEl.replaceChildren(
       ...awards.map((a) =>
-        h('span', { class: 'award', 'data-testid': `award-${a.key}`, style: { '--c': a.color } }, h('span', { class: 'award__label' }, a.label), h('span', { class: 'award__who' }, h('i', { class: 'award__dot' }), a.name), a.value ? h('span', { class: 'award__value' }, a.value) : null)
+        h('span', { class: 'award', 'data-testid': `award-${a.key}`, style: { '--c': a.color } },
+          h('span', { class: 'award__label' }, a.label),
+          h('span', { class: 'award__who' }, h('i', { class: 'award__dot' }), h('span', { class: 'award__name' }, a.name)),
+          a.value ? h('span', { class: 'award__value' }, a.value) : null
+        )
       )
     );
     this.awardsEl.hidden = awards.length === 0;
-    this.journeyEl.textContent = journey;
-    this.journeyEl.hidden = !journey;
   }
 }

@@ -6,17 +6,15 @@
  *
  * Size: the scale is chosen so the rider (RIDER_HEIGHT px, board to head) is a
  * fixed fraction of the viewport's SHORT side — ≈ 6.5 % at cruising speed,
- * easing to ≈ 4.5 % at top boosted speed or in big air — and never below
- * MIN_RIDER_PX css px. Lead time wins over size: the scale is capped so the
- * ground ahead of the rider is visible for ≥ LEAD_S seconds at the current
- * speed (this only bites in portrait).
+ * easing to ≈ 4.5 % at top boosted speed or in big air. The size target is
+ * floored at MIN_RIDER_PX CSS px before the lead-time cap. Zoom responds
+ * faster when acceleration leaves less course ahead in view.
  *
  * Framing: x = rider + look-ahead along the velocity. y follows a spatial
  * average of the SURFACE over a window around/ahead of the rider (so rollers
- * do not make the camera bob and the ground ahead is framed), raised by part
- * of the air height in jumps, and clamped so the rider stays in a safe band
- * (clear of the HUD at the top and bottom). Everything eases (damp), so a
- * crash or respawn never snaps.
+ * do not make the camera bob and the ground ahead is framed). The target
+ * lowers for steep run-outs and rises by part of the air height in jumps.
+ * The camera eases to the target and keeps the rider clear of the HUD.
  *
  * Modes: race · cinematic (home/lobby: rider ~60 % across, slow drift) ·
  * finish (FINISHED: rider centred ~50 % / 45 % for the results screen).
@@ -30,6 +28,9 @@ export const RIDER_FRAC_FAST = 0.045;
 export const MIN_RIDER_PX = 26;
 export const LEAD_S = 1.1;
 const CRUISE_SPEED = 500;
+const RACE_TOP = 0.26;
+const RACE_BOTTOM = 0.74;
+const PREVIEW_BOTTOM = 0.85;
 /** height of the rescue balloon + rope above the rider's board, world px */
 const BALLOON_H = 150; // px/s (≈ 21 m/s)
 const TOP_SPEED = 1000; // px/s (≈ 42 m/s, the soft terminal)
@@ -47,7 +48,9 @@ export class Camera {
     this.anchorX = 0;
     this.anchorBase = 0;
     this.prevRiderX = 0;
-    this.prevTy = 0;
+    this.prevRiderVx = 0;
+    this.followY = 0;
+    this.previewY = 0;
     this.anchorY = 0;
     this.shakeAmp = 0;
     this.shakeX = 0;
@@ -132,6 +135,7 @@ export class Camera {
     let scaleT;
     let tx;
     let ty;
+    if (mode !== 'race') this.previewY = 0;
     let wY = 5; // spring stiffness (rad/s) for y
     let wS = 2.6; // ... for scale
     if (mode === 'cinematic') {
@@ -167,17 +171,34 @@ export class Camera {
       const frac = lerp(RIDER_FRAC_CRUISE, RIDER_FRAC_FAST, Math.max(fast, big));
       scaleT = this.sizeScale(frac);
       if (big > 0.05) wS = 1.7; // weighty: big airs zoom out slowly
-      // lead time first: cap the scale so ≥ LEAD_S s of ground ahead is on screen (the rider sits at ax)
-      scaleT = Math.min(scaleT, (W * (1 - ax)) / (LEAD_S * Math.max(speed, 1)));
+      // Cap the zoom target by the distance available ahead of the rider.
+      const aheadWidth = W * (1 - ax);
+      scaleT = Math.min(scaleT, aheadWidth / (LEAD_S * Math.max(speed, 1)));
+      if (scaleT < curScale && this.debugZoom === 1) {
+        const lead = aheadWidth / (curScale * Math.max(rider.vx, 1));
+        wS = lerp(wS, 6.2, 1 - smoothstep(0.88, 1.13, lead));
+      }
       tx = rider.x;
       // vertical: frame the averaged ground around/ahead of the rider, lifted with air height
-      const ahead = (W * (1 - ax)) / curScale;
+      const ahead = aheadWidth / curScale;
       const gw = this.groundWindow(gAt, rider.x + ahead * 0.25, Math.max(250, ahead * 0.6));
       ty = lerp(gw, ground, 0.35) - air * 0.55 - 6;
       // keep the rider inside a safe vertical band (HUD top / bottom)
-      const top = H * 0.26;
-      const bottom = H * 0.74;
+      const top = H * RACE_TOP;
+      const bottom = H * RACE_BOTTOM;
       const cs = curScale * this.debugZoom; // (debug close-ups magnify the frame too)
+      // The average ground can leave a steep run-out below the bottom edge.
+      // Lower the aim only where that near stretch would fall out of view.
+      const preview = smoothstep(260, 460, rider.vx) * (1 - smoothstep(60, 170, air));
+      let previewY = 0;
+      if (preview > 0 && this.debugZoom === 1) {
+        const reach = Math.min(ahead * 0.93, rider.vx * 1.17);
+        const depth = Math.max(gAt(rider.x + reach), gAt(rider.x + reach * 0.72) - 12);
+        const overflow = (depth - ty) * cs + H * (ay - PREVIEW_BOTTOM);
+        previewY = Math.max(0, overflow) * smoothstep(0, H * 0.085, overflow) * preview / cs;
+      }
+      this.previewY = first || this.prevId !== rider.id ? previewY : damp(this.previewY, previewY, 5.8, dt);
+      ty += this.previewY;
       const ry = (rider.y - ty) * cs + H * ay;
       if (ry < top) ty -= (top - ry) / cs;
       if (ry > bottom) ty += (ry - bottom) / cs;
@@ -186,8 +207,10 @@ export class Camera {
     if (first) {
       this.x = tx;
       this.y = ty;
+      this.followY = ty;
       this.targetScale = scaleT;
       this.vy = this.vs = this.va = this.vay = this.kv = 0;
+      this.switchT = 0;
       this.anchorBase = W * ax;
       this.anchorY = H * ay;
       this.initialized = true;
@@ -198,11 +221,20 @@ export class Camera {
       if (rider.id !== this.prevId) this.switchT = this.prevId === undefined ? 0 : 0.6;
       this.switchT = Math.max(0, (this.switchT || 0) - dt);
       const moved = rider.x - this.prevRiderX;
-      if (Math.abs(moved) < 200 && this.switchT <= 0) this.x += moved;
+      const travel = Math.max(Math.abs(rider.vx), Math.abs(this.prevRiderVx)) * dt;
+      const carryLimit = Math.min(200, 16 + travel * 1.6);
+      if (Math.abs(moved) < carryLimit && this.switchT <= 0) this.x += moved;
       const gapX = Math.abs(tx - this.x);
       this.x = damp(this.x, tx, this.switchT > 0 ? 6 : mode === 'race' ? (gapX > 600 ? 4 : 12) : 1.5, dt);
-      // y: rides along with the (spatially smooth) framing target, residual on a critically damped spring
-      if (mode === 'race' && this.prevMode === 'race' && Math.abs(ty - this.prevTy) < 200) this.y += ty - this.prevTy;
+      // Carry the descent through an eased target. A landing or grind catch can
+      // change the rider's height in one tick, while the view should settle.
+      if (mode === 'race' && this.prevMode === 'race' && this.switchT <= 0 && Math.abs(ty - this.followY) < 200) {
+        const follow = damp(this.followY, ty, 13, dt);
+        this.y += follow - this.followY;
+        this.followY = follow;
+      } else {
+        this.followY = ty;
+      }
       [this.y, this.vy] = spring(this.y, this.vy, ty, wY, dt);
       [this.targetScale, this.vs] = spring(this.targetScale, this.vs, scaleT, wS, dt);
       [this.anchorBase, this.va] = spring(this.anchorBase, this.va, W * ax, 3.5, dt);
@@ -219,12 +251,18 @@ export class Camera {
       const botS = (rider.y + 10 - this.y) * sc + this.anchorY;
       if (topS < H * 0.24) this.y -= (H * 0.24 - topS) / sc;
       else if (botS > H * 0.75) this.y += (botS - H * 0.75) / sc;
+    } else if (mode === 'race' && this.switchT <= 0) {
+      // Keep the rider clear of the HUD if the eased camera falls behind a jump.
+      const scale = this.targetScale * this.debugZoom;
+      const screenY = (rider.y - this.y) * scale + this.anchorY;
+      const overflow = screenY - clamp(screenY, H * RACE_TOP, H * RACE_BOTTOM);
+      this.y += overflow * smoothstep(0, H * 0.05, Math.abs(overflow)) / scale;
     }
     this.dipTarget = (this.dipTarget || 0) * Math.exp(-dt / 0.1);
     [this.dipAmt, this.dv] = spring(this.dipAmt || 0, this.dv || 0, this.dipTarget, 15, dt);
     this.prevRiderX = rider.x;
+    this.prevRiderVx = rider.vx;
     this.prevId = rider.id;
-    this.prevTy = ty;
     this.prevMode = mode;
     this.zoom = this.targetScale / this.baseScale;
     const kick = this.kickAmt;

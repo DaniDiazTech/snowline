@@ -9,9 +9,11 @@
 import { h, icon, replay, setText } from './dom.js';
 import { ICONS } from './icons.js';
 import { formatTime, ordinalSuffix } from './format.js';
+import { GO_CUE_MS } from '../contracts.js';
 
 const RING_C = 2 * Math.PI * 15; // ring circumference (r = 15)
 const BOOST_NAMES = ['', 'Boost', 'Super boost', 'Ultra boost'];
+const BANK_NOTICE_MS = 1250;
 /** Speedometer: km/h at the right end of the arc, and the arc's sweep (degrees, centred on 12 o'clock). */
 const SPEEDO_MAX = 150;
 const SPEEDO_SWEEP = 180;
@@ -33,13 +35,6 @@ export class HudView {
   constructor() {
     this.cache = {};
     this.markers = new Map();
-    // Viewport size, cached: reading innerWidth/innerHeight every frame can force a layout.
-    this.vw = innerWidth;
-    this.vh = innerHeight;
-    addEventListener('resize', () => {
-      this.vw = innerWidth;
-      this.vh = innerHeight;
-    });
     this.ringMax = { hover: 0, magnet: 0 };
 
     // top-left: one plaque with the race time and the position
@@ -48,7 +43,13 @@ export class HudView {
     this.totalEl = h('span', {}, '/–');
     this.posWrap = h('span', { class: 'hud-pos', 'data-testid': 'hud-position', 'aria-label': 'Position' }, this.posEl, this.totalEl);
     // under the plaque: nearest rider ahead / behind, in seconds
-    this.gapEl = h('span', { class: 'hud-gaps', 'data-testid': 'hud-gaps', 'aria-hidden': 'true' });
+    this.gapReadouts = ['▲', '▼'].map((arrow) => {
+      const name = h('span', { class: 'hud-gap__name' });
+      const time = h('span', { class: 'hud-gap__time' });
+      const el = h('span', { class: 'hud-gap', hidden: true }, h('span', { class: 'hud-gap__arrow' }, arrow), name, time);
+      return { el, name, time };
+    });
+    this.gapEl = h('span', { class: 'hud-gaps', 'data-testid': 'hud-gaps', 'aria-hidden': 'true', hidden: true }, this.gapReadouts.map(({ el }) => el));
     // points: banked tricks + coins (their own contest next to the time), with the coin count
     this.scoreEl = h('b', {}, '0');
     this.coinEl = h('span', {}, '0');
@@ -64,7 +65,7 @@ export class HudView {
       { class: 'plaque' },
       h('span', { class: 'plaque__cell' }, icon(ICONS.clock, 'icon plaque__icon'), this.timeEl),
       h('span', { class: 'plaque__sep', 'aria-hidden': 'true' }),
-      h('span', { class: 'plaque__cell' }, icon(ICONS.podium, 'icon plaque__icon'), this.posWrap),
+      h('span', { class: 'plaque__cell plaque__position' }, icon(ICONS.podium, 'icon plaque__icon'), this.posWrap),
       h('span', { class: 'plaque__sep', 'aria-hidden': 'true' }),
       this.scoreCell
     );
@@ -76,17 +77,15 @@ export class HudView {
     this.track = h(
       'div',
       { class: 'track', 'data-testid': 'hud-progress', role: 'progressbar', 'aria-label': 'Course progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' },
-      h('span', { class: 'track__line' }),
-      this.fill,
-      this.markerLayer,
+      h('span', { class: 'track__course' }, h('span', { class: 'track__line' }), this.fill, this.markerLayer),
       h('span', { class: 'track__flag' }, icon(ICONS.finish, 'icon'))
     );
     this.comboTricks = h('span', { class: 'combo__tricks' });
     this.comboMult = h('span', { class: 'combo__mult' });
     this.comboPts = h('span', { class: 'combo__pts' });
     this.combo = h('div', { class: 'combo', 'data-testid': 'hud-combo', 'aria-live': 'off' }, this.comboTricks, this.comboMult, this.comboPts);
-    this.comboAnchor = h('div', { class: 'combo-anchor' }, this.combo);
-    const top = h('div', { class: 'hud__top' }, this.track, this.comboAnchor);
+    const comboAnchor = h('div', { class: 'combo-anchor' }, this.combo);
+    const top = h('div', { class: 'hud__top' }, this.track, comboAnchor);
 
     // bottom-left: speedometer (a dot rides a segmented arc), the scarf ribbon, power-up rings
     this.speedEl = h('b', {}, '0');
@@ -108,14 +107,15 @@ export class HudView {
     this.gauge = h('span', { class: 'gauge', 'data-testid': 'hud-scarf', role: 'meter', 'aria-label': 'Scarf', 'aria-valuemin': '0', 'aria-valuemax': '100' }, ribbon, this.gaugeBoost);
     this.boostTag = h('span', { class: 'gauge__tag', 'data-testid': 'hud-boost' });
     this.rings = { hover: this._ring('hover', ICONS.feather, 'Feather'), magnet: this._ring('magnet', ICONS.magnet, 'Magnet') };
+    this.toastLayer = h('div', { class: 'trick-layer', 'aria-hidden': 'true' });
     const bl = h(
       'div',
       { class: 'hud__bl' },
+      this.toastLayer,
       this.speedo,
       h('div', { class: 'hud__meter' }, h('span', { class: 'gauge-label' }, 'Scarf', this.boostTag), this.gauge, h('div', { class: 'rings' }, this.rings.hover.el, this.rings.magnet.el))
     );
 
-    this.toastLayer = h('div', { class: 'trick-layer', 'aria-hidden': 'true' });
     this.announceEl = h('div', { class: 'announce', role: 'status', 'aria-live': 'polite', 'data-testid': 'announce' });
     this.countdownEl = h('div', { class: 'countdown', 'data-testid': 'countdown', 'aria-live': 'assertive', hidden: true });
 
@@ -124,19 +124,28 @@ export class HudView {
     this.finishedEl = h(
       'div',
       { class: 'finished', 'data-testid': 'finished-overlay', hidden: true, role: 'status' },
-      h('div', { class: 'glass finished__card' }, h('p', { class: 'eyebrow' }, 'Finished'), this.finishedPlace, this.finishedTime, h('p', { class: 'waiting' }, h('span', { class: 'waiting__text' }, 'Waiting for the others'), h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))))
+      h('div', { class: 'menu-panel finished__card' }, h('p', { class: 'eyebrow' }, 'Finished'), this.finishedPlace, this.finishedTime, h('p', { class: 'waiting' }, h('span', { class: 'waiting__text' }, 'Waiting for the others'), h('span', { class: 'dots', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))))
     );
 
-    // status chips under the progress bar: tailwind (catch-up), race closing, watching (spectating)
+    // Connection, tailwind, closing time and spectating share the status row.
     this.tailwindEl = h('span', { class: 'status-chip status-chip--wind', 'data-testid': 'hud-tailwind', hidden: true }, icon(ICONS.wind, 'icon icon--sm'), 'Tailwind');
     this.closingEl = h('span', { class: 'status-chip status-chip--closing', 'data-testid': 'hud-closing', hidden: true }, icon(ICONS.clock, 'icon icon--sm'), h('span', {}));
     this.watchEl = h('span', { class: 'status-chip status-chip--watch', 'data-testid': 'hud-watching', hidden: true }, icon(ICONS.eye, 'icon icon--sm'), h('span', {}), h('small', {}, 'Tap to switch'));
-    this.statusEl = h('div', { class: 'hud-status' }, this.tailwindEl, this.closingEl, this.watchEl);
-    // announcements get their own row in the top stack, so they never sit on trick toasts or the boost banner
+    this.connectionLabel = h('span', {});
+    this.connectionHint = h('small', {}, 'Keep riding');
+    this.connectionEl = h('span', { class: 'status-chip status-chip--connection', role: 'status', 'data-testid': 'hud-connection', hidden: true },
+      h('span', { class: 'status-chip__dot', 'aria-hidden': 'true' }), this.connectionLabel, this.connectionHint);
+    this.bankedPts = h('strong', {});
+    this.bankedMult = h('span', { class: 'banked__mult' });
+    this.bankedBoost = h('span', { class: 'banked__boost' });
+    this.bankedEl = h('div', { class: 'status-chip banked', role: 'status', 'aria-label': 'Combo banked', 'data-testid': 'combo-banked', hidden: true },
+      this.bankedPts, this.bankedMult, this.bankedBoost);
+    this.statusEl = h('div', { class: 'hud-status' }, this.connectionEl, this.bankedEl, this.tailwindEl, this.closingEl, this.watchEl);
     top.append(this.statusEl, this.announceEl);
 
     this.hud = h('div', { class: 'hud', 'data-testid': 'hud' }, tl, top, bl);
-    this.el = h('section', { class: 'screen screen--race', 'data-screen': 'race', 'aria-label': 'Race', hidden: true }, this.hud, this.toastLayer, this.countdownEl, this.finishedEl);
+    this.el = h('section', { class: 'screen screen--race', 'data-screen': 'race', 'aria-label': 'Race', hidden: true }, this.hud, this.countdownEl, this.finishedEl);
+    this.labelObstacles = [tl, top, bl, this.finishedEl.firstElementChild];
   }
 
   /** Clears per-race state (called when a race screen is entered fresh). */
@@ -145,17 +154,20 @@ export class HudView {
     this.ringMax = { hover: 0, magnet: 0 };
     for (const m of this.markers.values()) m.el.remove();
     this.comboTricks.replaceChildren();
+    clearTimeout(this.bankedTimer);
+    this.bankedEl.hidden = true;
     this.markers.clear();
     this.toastLayer.replaceChildren();
     this.announceEl.replaceChildren();
     this.finishedEl.hidden = true;
     this.finishedEl.classList.remove('is-compact');
-    this.hud.classList.remove('is-finished');
-    this.cache.gaps = '';
-    this.gapEl.textContent = '';
+    this.hud.classList.remove('is-finished', 'has-rivals');
+    this.updateGaps();
     this.tailwindEl.hidden = true;
     this.closingEl.hidden = true;
     this.watchEl.hidden = true;
+    clearTimeout(this.connectionTimer);
+    this.connectionEl.hidden = true;
     this.combo.classList.remove('is-on', 'pop');
     // (the countdown is left alone: Game may call setCountdown(3) just before show('race'))
     for (const r of Object.values(this.rings)) r.el.classList.remove('is-on');
@@ -167,6 +179,11 @@ export class HudView {
     if (!hud) return;
     const c = this.cache;
 
+    const hasRivals = hud.total > 1;
+    if (c.hasRivals !== hasRivals) {
+      c.hasRivals = hasRivals;
+      this.hud.classList.toggle('has-rivals', hasRivals);
+    }
     setText(this.timeEl, formatTime(hud.timeMs));
 
     const pos = hud.position > 0 ? String(hud.position) : '–';
@@ -244,17 +261,26 @@ export class HudView {
     this._combo(hud.combo);
 
     // nearest riders ahead / behind
-    const g = hud.gaps;
-    const fmtGap = (x) => `${x.name} ${Math.abs(x.gapS) < 10 ? Math.abs(x.gapS).toFixed(1) : Math.round(Math.abs(x.gapS))} s`;
-    const gapText = g ? [g.ahead ? `▲ ${fmtGap(g.ahead)}` : '', g.behind ? `▼ ${fmtGap(g.behind)}` : ''].filter(Boolean).join(' · ') : '';
-    if (c.gaps !== gapText) {
-      c.gaps = gapText;
-      this.gapEl.textContent = gapText;
-    }
+    this.updateGaps(hud.gaps);
     const wind = !!hud.tailwind;
     if (c.wind !== wind) {
       c.wind = wind;
       this.tailwindEl.hidden = !wind;
+    }
+  }
+
+  updateGaps(gaps) {
+    const values = [gaps?.ahead, gaps?.behind];
+    const hidden = !values[0] && !values[1];
+    if (this.gapEl.hidden !== hidden) this.gapEl.hidden = hidden;
+    for (let i = 0; i < values.length; i++) {
+      const gap = values[i];
+      const { el, name, time } = this.gapReadouts[i];
+      if (el.hidden !== !gap) el.hidden = !gap;
+      if (!gap) continue;
+      const seconds = Math.abs(gap.gapS);
+      setText(name, gap.name);
+      setText(time, `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s`);
     }
   }
 
@@ -277,12 +303,9 @@ export class HudView {
     if (text) this.finishedEl.classList.add('is-compact');
   }
 
-  /** Short reason label next to the rider after a crash (uses the trick-toast anchor). */
   crashLabel(text) {
     const el = h('div', { class: 'trick trick--crash', 'data-testid': 'crash-label' }, h('span', { class: 'trick__label' }, text));
-    for (const t of this.toastLayer.children) t.style.setProperty('--lift', `${(parseFloat(t.style.getPropertyValue('--lift')) || 0) + 1}`);
-    this.toastLayer.append(el);
-    setTimeout(() => el.remove(), 1250);
+    this._pushTrick(el);
   }
 
   _markers(racers) {
@@ -381,59 +404,33 @@ export class HudView {
     if (wasActive || tricks.length) replay(this.combo, 'pop');
   }
 
-  /** Where trick toasts pop (screen px, e.g. from Renderer.worldToScreen of the local rider); null = default. */
-  setTrickAnchor(x, y) {
-    const st = this.toastLayer.style;
-    if (x === null || x === undefined) {
-      st.left = '';
-      st.top = '';
-      st.transform = '';
-      this._anchor = '';
-      return;
-    }
-    // keep a little above the rider and inside the viewport
-    const px = Math.max(90, Math.min(this.vw - 90, x));
-    // Toasts grow upward from this point. When the rider is high on screen (big air, short phones) the
-    // anchor drops far enough below the rider that the toast never sits on top of it.
-    const top = this.vh < 500 ? 150 : 190; // below the top stack (track, combo, status chips, announcements)
-    const py = Math.min(this.vh - 60, y - 70 >= top ? y - 70 : Math.max(top, y + 104));
-    // A transform moves the layer on the compositor: no layout per frame.
-    const tf = `translate3d(${Math.round(px)}px,${Math.round(py)}px,0)`;
-    if (this._anchor === tf) return;
-    if (!this._anchor) {
-      st.left = '0px';
-      st.top = '0px';
-    }
-    this._anchor = tf;
-    st.transform = tf;
-  }
-
   /* ---------------- events ---------------- */
 
   trickToast(label, points) {
     const toast = h('div', { class: 'trick', 'data-testid': 'trick-toast' }, h('span', { class: 'trick__label' }, label), points ? h('span', { class: 'trick__pts' }, `+${points}`) : null);
-    // Older toasts drift up to make room.
-    const live = [...this.toastLayer.children];
-    if (live.length >= 3) live[0].remove();
-    for (const t of this.toastLayer.children) t.style.setProperty('--lift', `${(parseFloat(t.style.getPropertyValue('--lift')) || 0) + 1}`);
+    this._pushTrick(toast);
+  }
+
+  _pushTrick(toast) {
+    if (this.toastLayer.childElementCount >= 3) this.toastLayer.firstElementChild.remove();
     this.toastLayer.append(toast);
     setTimeout(() => toast.remove(), 1300);
   }
 
   comboBanked(total, mult, boostLevel) {
     const lvl = Math.max(0, Math.min(3, boostLevel | 0));
-    const fly = h(
-      'div',
-      { class: 'banked', 'data-level': String(lvl), 'data-testid': 'combo-banked' },
-      h('span', { class: 'banked__pts' }, `+${total}`),
-      mult > 1 ? h('span', { class: 'banked__mult' }, `×${mult}`) : null,
-      lvl ? h('span', { class: 'banked__boost' }, BOOST_NAMES[lvl]) : null
-    );
-    this.comboAnchor.append(fly);
+    this.bankedEl.dataset.level = String(lvl);
+    setText(this.bankedPts, `+${total}`);
+    setText(this.bankedMult, mult > 1 ? `×${mult}` : '');
+    setText(this.bankedBoost, BOOST_NAMES[lvl]);
+    this.bankedMult.hidden = mult <= 1;
+    this.bankedBoost.hidden = !lvl;
+    this.bankedEl.hidden = false;
     this.combo.classList.remove('is-on');
     this.cache.combo = '';
-    replay(this.gauge, 'is-surge');
-    setTimeout(() => fly.remove(), 1500);
+    if (lvl) replay(this.gauge, 'is-surge');
+    clearTimeout(this.bankedTimer);
+    this.bankedTimer = setTimeout(() => { this.bankedEl.hidden = true; }, BANK_NOTICE_MS);
   }
 
   announce(text, tone = 'info') {
@@ -449,30 +446,47 @@ export class HudView {
     }, 2600);
   }
 
+  setConnection(status) {
+    const chip = this.connectionEl;
+    const online = status === 'online';
+    const state = online ? 'online' : 'reconnecting';
+    if (online && chip.hidden) return;
+    if (!chip.hidden && chip.dataset.state === state) return;
+    clearTimeout(this.connectionTimer);
+    chip.dataset.state = state;
+    this.connectionHint.hidden = online;
+    setText(this.connectionLabel, online ? 'Back online' : 'Reconnecting');
+    chip.hidden = false;
+    if (online) {
+      this.connectionTimer = setTimeout(() => { chip.hidden = true; }, 2600);
+    }
+  }
+
   setCountdown(value) {
     if (this.cache.cd === value) return;
     this.cache.cd = value;
     const el = this.countdownEl;
-    for (const old of el.children) {
-      old.classList.add('is-out');
-      setTimeout(() => old.remove(), 450);
-    }
     clearTimeout(this._cdTimer);
     if (value === null || value === undefined) {
-      this._cdTimer = setTimeout(() => (el.hidden = true), 450);
-      if (!el.children.length) el.hidden = true;
+      if (el.firstElementChild) {
+        el.firstElementChild.classList.add('is-out');
+        this._cdTimer = setTimeout(() => {
+          el.hidden = true;
+          el.replaceChildren();
+        }, 450);
+      } else el.hidden = true;
       return;
     }
     el.hidden = false;
     const isGo = String(value).toUpperCase() === 'GO';
     el.dataset.value = String(value);
     const num = h('div', { class: `cd ${isGo ? 'cd--go' : ''}` }, h('span', { class: 'cd__ring', 'aria-hidden': 'true' }), h('span', { class: 'cd__num' }, isGo ? 'GO' : String(value)));
-    el.append(num);
-    if (isGo) this._cdTimer = setTimeout(() => this.setCountdown(null), 900);
+    el.replaceChildren(num);
+    if (isGo) this._cdTimer = setTimeout(() => this.setCountdown(null), GO_CUE_MS);
   }
 
   setFinished(place, timeMs) {
-    this.finishedPlace.replaceChildren(h('b', {}, String(place)), h('sup', {}, ordinalSuffix(place)));
+    this.finishedPlace.replaceChildren(h('b', {}, place ? String(place) : '–'), place ? h('sup', {}, ordinalSuffix(place)) : '');
     this.finishedTime.textContent = formatTime(timeMs);
     this.finishedEl.hidden = false;
     this.hud.classList.add('is-finished');
