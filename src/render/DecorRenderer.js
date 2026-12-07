@@ -10,6 +10,9 @@
  */
 import { hash01 } from './DayCycle.js';
 import { mix, rgba } from './color.js';
+import { drawFinishArch, finishArchProfile } from './FinishArch.js';
+import { drawStartGate, startGateProfile } from './StartGate.js';
+import { fillPolygon } from './canvas.js';
 
 const PINE_H = 135;
 const PINE_VARIANTS = 6;
@@ -40,6 +43,8 @@ export class DecorRenderer {
     // and bunting grinds draw their own poles: skip the matching decor.
     if (d.type === 'hut' && d.roofLift != null) return;
     if (!Number.isFinite(d.x)) return;
+    if (d.type === 'finishArch') return drawGate(ctx, P, finishArchProfile(course), drawFinishArch);
+    if (d.type === 'startGate') return drawGate(ctx, P, startGateProfile(course), drawStartGate);
     if (d.type === 'pole' && isBuntingEnd(course, d.x)) return;
     const depth = d.depth || 0;
     const back = depth > 0 ? Math.min(depth, 1.5) : 0;
@@ -82,12 +87,6 @@ export class DecorRenderer {
         break;
       case 'shrub':
         shrub(ctx, d, s, C);
-        break;
-      case 'startGate':
-        gate(ctx, s, C, P, false, course, d.x);
-        break;
-      case 'finishArch':
-        gate(ctx, s, C, P, true, course, d.x);
         break;
       default:
         break;
@@ -248,7 +247,8 @@ function hut(ctx, d, s, C, P, wx) {
   const t = P.t;
   ctx.fillStyle = rgba(mix(P.haze, [255, 255, 255], 0.4), 1);
   for (let i = 0; i < 5; i++) {
-    const u = ((t * 0.25 + i / 5 + hash01(wx | 0, 1)) % 1);
+    const phase = t * 0.25 + i / 5 + hash01(wx | 0, 1);
+    const u = phase - Math.floor(phase);
     ctx.globalAlpha = 0.28 * (1 - u) * (1 - P.lights * 0.6);
     ctx.beginPath();
     ctx.arc(w * 0.18 + 4.5 * s - u * 40 * s, -wall - roofH * 0.95 - u * 70 * s, (4 + u * 12) * s, 0, Math.PI * 2);
@@ -530,87 +530,9 @@ function shrub(ctx, d, s, C) {
   ctx.fill();
 }
 
-function gate(ctx, s, C, P, finish, course, wx) {
-  const span = finish ? 150 : 110;
-  const h = finish ? 150 : 100;
-  const yL = 0;
-  const yR = course.heightAt(wx + span) - course.heightAt(wx);
-  ctx.fillStyle = C.sil;
-  ctx.fillRect(-3 * s, yL - h * s, 6 * s, h * s + 6);
-  ctx.fillRect(span - 3 * s, yR - h * s, 6 * s, h * s + 6);
-  // banner between the posts (checkered)
-  const top0 = yL - h * s + 6;
-  const top1 = yR - h * s + 6;
-  const bh = 22 * s;
-  const cells = 12;
-  for (let row = 0; row < 2; row++) {
-    for (let i = 0; i < cells; i++) {
-      const u0 = i / cells;
-      const u1 = (i + 1) / cells;
-      const light = (i + row) % 2 === 0;
-      ctx.fillStyle = light ? rgba(mix(P.snow, [255, 255, 255], 0.5)) : C.sil;
-      const ya = top0 + (top1 - top0) * u0 + (bh / 2) * row;
-      const yb = top0 + (top1 - top0) * u1 + (bh / 2) * row;
-      ctx.beginPath();
-      ctx.moveTo(u0 * span, ya);
-      ctx.lineTo(u1 * span, yb);
-      ctx.lineTo(u1 * span, yb + bh / 2);
-      ctx.lineTo(u0 * span, ya + bh / 2);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  // flags on top of the posts
-  ctx.fillStyle = rgba(P.festive[0]);
-  flagShape(ctx, 3 * s, yL - h * s - 20 * s, 22 * s, 13 * s, P.t, 0, 2 * s);
-  ctx.fillStyle = rgba(P.festive[3]);
-  flagShape(ctx, span + 3 * s, yR - h * s - 20 * s, 22 * s, 13 * s, P.t, 1, 2 * s);
-  ctx.fillStyle = C.sil;
-  ctx.fillRect(-1.5 * s, yL - h * s - 22 * s, 3 * s, 24 * s);
-  ctx.fillRect(span - 1.5 * s, yR - h * s - 22 * s, 3 * s, 24 * s);
-  // post caps of snow
-  ctx.fillStyle = C.snow;
-  ctx.fillRect(-4 * s, yL - h * s - 1, 8 * s, 3 * s);
-  ctx.fillRect(span - 4 * s, yR - h * s - 1, 8 * s, 3 * s);
-  if (finish) {
-    // a festive garland sagging above the banner, flags fluttering
-    const ya = yL - h * s - 12 * s;
-    const yb = yR - h * s - 12 * s;
-    ctx.strokeStyle = C.sil;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    for (let i = 0; i <= 16; i++) {
-      const u = i / 16;
-      const y = ya + (yb - ya) * u + Math.sin(u * Math.PI) * 18 * s;
-      if (i === 0) ctx.moveTo(u * span, y);
-      else ctx.lineTo(u * span, y);
-    }
-    ctx.stroke();
-    for (let i = 1; i < 12; i++) {
-      const u = i / 12;
-      const y = ya + (yb - ya) * u + Math.sin(u * Math.PI) * 18 * s;
-      const fl = Math.sin(P.t * 6 + i) * 2 * s;
-      ctx.fillStyle = rgba(P.festive[i % P.festive.length]);
-      ctx.beginPath();
-      ctx.moveTo(u * span - 5 * s, y);
-      ctx.lineTo(u * span + 5 * s, y);
-      ctx.lineTo(u * span + fl, y + 12 * s);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  // lanterns at the foot of each post, glowing at dusk / night
-  const lit = Math.max(0.3, P.lights);
-  for (const [x, y] of [
-    [-10 * s, yL],
-    [span + 10 * s, yR],
-  ]) {
-    ctx.fillStyle = C.sil;
-    ctx.fillRect(x - 1.2 * s, y - 30 * s, 2.4 * s, 32 * s);
-    ctx.fillStyle = rgba(mix(mix(C.silArr, P.haze, 0.3), P.accent, lit));
-    ctx.fillRect(x - 4 * s, y - 38 * s, 8 * s, 9 * s);
-    ctx.fillStyle = C.sil;
-    ctx.fillRect(x - 5 * s, y - 40 * s, 10 * s, 2.2 * s);
-    P.glow(wx + x, course.heightAt(wx) + y - 33 * s, 60 * s, 0.25 + 0.7 * P.lights);
-  }
+function drawGate(ctx, P, gate, draw) {
+  ctx.save();
+  ctx.translate(gate.x, gate.y);
+  draw((...path) => fillPolygon(ctx, ...path), P, gate);
+  ctx.restore();
 }

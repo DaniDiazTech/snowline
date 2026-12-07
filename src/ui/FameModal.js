@@ -29,7 +29,7 @@ export class FameModal {
     this.closeBtn = h('button', { class: 'icon-btn', type: 'button', 'aria-label': 'Close', 'data-testid': 'fame-close', onclick: () => this.close() }, icon(ICONS.close));
     this.panel = h(
       'div',
-      { class: 'glass glass--strong modal__panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'fame-title', tabindex: '-1' },
+      { class: 'menu-panel modal__panel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'fame-title', tabindex: '-1' },
       h(
         'header',
         { class: 'modal__head' },

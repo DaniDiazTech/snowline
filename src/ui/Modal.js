@@ -1,5 +1,5 @@
 /**
- * Shared dialog shell (same look as the hall of fame): scrim + frosted panel, Escape and
+ * Shared dialog shell: scrim and panel, Escape and
  * scrim-click to close, a focus trap, focus returned on close, and an onToggle(open) hook.
  */
 import { h, icon } from './dom.js';
@@ -24,7 +24,7 @@ export class Modal {
     this.onToggle = onToggle;
     this.onClose = onClose;
     this.dismissable = dismissable;
-    this.panel = h('div', { class: `glass glass--strong modal__panel ${panelClass}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' }, ...content);
+    this.panel = h('div', { class: `menu-panel modal__panel ${panelClass}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, tabindex: '-1' }, ...content);
     this.el = h('div', { class: `modal ${modalClass}`, 'data-testid': testid, hidden: true }, h('div', { class: 'modal__scrim', onclick: () => this.dismissable && this.close() }), this.panel);
     this.el.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.dismissable) {

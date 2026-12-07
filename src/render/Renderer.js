@@ -4,30 +4,27 @@
  * Back to front:
  *   sky gradient · stars · sun/moon · high clouds · lightning sky flash
  *   5 ridge layers (cached tinted strips) with valley mist + clouds between
- *   back decor (depth > 0) · snow body (gradient follows the surface) · chasms · lip
+ *   distant landmarks · surface mist · back decor · snow body · chasms · lip
  *   features · decor on the line · warm glows (additive) · front decor (depth < 0: never over a rider)
  *   ghosts · local rider (last) · particles · pickups
- *   fog · huge foreground pines · precipitation
+ *   huge foreground pines · precipitation
  *   boost streaks / warmth · vignette · lightning white-out · name tags
  *
  * Everything ambient runs off frame.timeMs so clients (and screenshots) agree.
- * Uses the raw Canvas2D context (p.drawingContext) for speed; p5 is only the host.
- *
- * Performance
- *   The whole background (sky, sun/moon, clouds, 5 ridge layers, mist, valley haze) is drawn
- *   into an offscreen buffer at reduced resolution (≤ 1 CSS px per px, lower on weak devices)
- *   and blitted once; only the playfield is drawn at full pixel density.
+ * PlayCanvas presents the world directly. The host canvas draws crisp labels above it,
+ * and draws the whole scene when WebGL is unavailable.
  *
  * Quality API (for the settings UI)
  *   renderer.quality            → { mode, level, name, pixelDensity, fps }   (read-only snapshot)
  *   renderer.setQuality(mode)   mode: 'auto' (default) | 'high' | 'medium' | 'low'
  *   In 'auto' a governor watches the smoothed frame time and steps through QUALITY_LEVELS
  *   (pixel density 2 → 1.5 → 1.25 → 1 → 0.75 → 0.6, then particles, foreground pines, weather density,
- *   fog bands, vignette, background resolution) to hold ~60 fps, with hysteresis: it steps down
+ *   ambient mist, vignette, background resolution) to hold ~60 fps, with hysteresis: it steps down
  *   after ~0.7 s over budget, up only after ~4 s with headroom, and backs off from a level that
  *   failed (10 s, doubling). It starts conservatively at density min(devicePixelRatio, 1.5).
- *   Below 'medium-1x' it only steps when frames take more than twice their budget (no GPU canvas),
- *   and the background buffer never drops below half resolution.
+ *   PlayCanvas can use the full ladder when it misses the budget. Canvas2D keeps the
+ *   'medium-1x' floor until frames take more than twice their budget. The world buffer
+ *   never drops below half resolution.
  *   renderer.setFrameInterval(ms)  the frame budget the caller is drawing at (default 16.7; e.g. 33.3
  *                                  for a 30 fps menu backdrop): the governor steps down above ~1.17×
  *                                  that budget and up below ~1.03× with draw-time headroom.
@@ -37,19 +34,36 @@
  *                                  glow and a mild boost streak remain.
  */
 import { clamp, smoothstep } from '../math/utils.js';
-import { BODY_CENTER } from '../math/physics.js';
-import { Phase, RiderMode, SimEvent } from '../contracts.js';
+import { BODY_CENTER, RIDER_HEIGHT } from '../math/physics.js';
+import { GrindKind, Phase, RiderMode, SimEvent } from '../contracts.js';
 import { sampleAtmosphere } from './DayCycle.js';
 import { Camera } from './Camera.js';
 import { Sky } from './Sky.js';
 import { Parallax } from './Parallax.js';
 import { TerrainRenderer, surfaceY } from './TerrainRenderer.js';
 import { DecorRenderer, FESTIVE } from './DecorRenderer.js';
-import { FeatureRenderer, isGroundIce } from './FeatureRenderer.js';
+import { drawCanvasViaduct, drawSceneryArtwork, isDistanceBoard, isDistantLandmark } from './SceneryArtwork.js';
+import { drawFinishLine, finishArchProfile, finishBeacon } from './FinishArch.js';
+import { TrailScenery } from './TrailScenery.js';
+import { FeatureRenderer, isGroundIce, onGroundIce } from './FeatureRenderer.js';
+import { drawGroundArtwork, drawPickupArtwork } from './CourseArtwork.js';
+import { rampLayout, TAKEOFF_FLAG } from './RampArtwork.js';
 import { RiderRenderer } from './RiderRenderer.js';
+import { BoardTracks } from './BoardTracks.js';
+import { CarveSpray } from './CarveSpray.js';
+import { RaceLabels } from './RaceLabels.js';
 import { Particles, PK } from './Particles.js';
 import { Weather } from './Weather.js';
+import { SurfaceMist } from './AtmosphereArtwork.js';
+import { drawHorizonLight, horizonLight } from './HorizonLight.js';
+import { drawSnowLight } from './SnowLight.js';
+import { drawSnowDrift } from './SnowDrift.js';
+import { emitLandingPowder } from './LandingPowder.js';
+import { scatterCampfire } from './Campfire.js';
+import { drawRiderShadows } from './RiderShadows.js';
+import { grindContact } from './GrindContact.js';
 import { Effects } from './Effects.js';
+import { ForegroundTrees } from './ForegroundTrees.js';
 import { hex, mix, rgba, scale } from './color.js';
 import { makeCanvas, sizeCanvas } from './canvas.js';
 
@@ -63,22 +77,24 @@ export const QUALITY_LEVELS = Object.freeze([
   { name: 'medium-1x', dens: 1, bg: 0.7, particles: 0.6, fg: true, weather: 0.7, vignette: true, fog: true, cols: 14 },
   { name: 'low', dens: 1, bg: 0.55, particles: 0.4, fg: false, weather: 0.5, vignette: false, fog: false, cols: 18 },
   { name: 'lowest', dens: 0.75, bg: 0.45, particles: 0.3, fg: false, weather: 0.35, vignette: false, fog: false, cols: 24 },
-  // last resort for machines without GPU canvas (software raster)
   { name: 'minimal', dens: 0.6, bg: 0.35, particles: 0.25, fg: false, weather: 0.25, vignette: false, fog: false, cols: 32 },
 ]);
 const MODE_LEVEL = { high: 0, medium: 2, low: 4 };
-/** First level the governor only steps into when frames take more than twice their budget. */
-const COARSE_LEVEL = 3;
+const CANVAS_COMFORT_LEVEL = 3;
 /** Fonts are set once per pass (assigning ctx.font is a style parse each time). */
 const BOARD_FONT = '800 15px system-ui, -apple-system, "Segoe UI", sans-serif';
-const TAG_FONT = '600 10px system-ui, -apple-system, "Segoe UI", sans-serif';
-const MARKER_FONT = '700 12px system-ui, -apple-system, "Segoe UI", sans-serif';
 const HAZARDS = new Set(['rock', 'log', 'snowman', 'spikes', 'campfire']); // world px: widest decor, so nothing pops in at the edges
 const MAX_GLOWS = 64;
 
+function nextQualityLevel(level, direction, deviceDpr) {
+  const next = level + direction;
+  // The first two levels only differ in label density, which may already be capped.
+  return next === 1 && deviceDpr <= QUALITY_LEVELS[1].dens ? next + direction : next;
+}
+
 export class Renderer {
-  /** @param {import('p5')} p @param {import('../contracts.js').Course} course */
-  constructor(p, course) {
+  /** @param {import('./StageCanvas.js').StageCanvas} p @param {import('../contracts.js').Course} course */
+  constructor(p, course, gpu = null) {
     this.p = p;
     this.camera = new Camera();
     this.sky = new Sky(course?.seed ?? 1);
@@ -87,13 +103,17 @@ export class Renderer {
     this.decor = new DecorRenderer();
     this.features = new FeatureRenderer();
     this.riders = new RiderRenderer();
+    this.labels = new RaceLabels();
     this.particles = new Particles();
     this.weather = new Weather();
+    this.mist = new SurfaceMist();
     this.effects = new Effects();
+    this.foreground = new ForegroundTrees();
     /** feature ids the LOCAL rider collected / smashed, tracked from PICKUP / ROCK_SMASH events (reset on setCourse) */
     this.consumed = new Set();
     this.flyers = [];
-    this.trail = { x: new Float32Array(64), y: new Float32Array(64), age: new Float32Array(64), n: 0 };
+    this.boardTracks = new BoardTracks();
+    this.carveSpray = new CarveSpray();
     this.atmosphere = sampleAtmosphere(0, course);
     this.width = 0;
     this.height = 0;
@@ -112,24 +132,43 @@ export class Renderer {
     this.qMode = 'auto';
     const deviceDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     this.deviceDpr = Math.min(2, deviceDpr);
-    this.level = this.deviceDpr >= 1.5 ? 1 : 0;
+    this.level = this.deviceDpr > QUALITY_LEVELS[1].dens ? 1 : 0;
     this.gov = { ft: 0, lastNow: 0, since: 0, blocked: new Float64Array(QUALITY_LEVELS.length), backoff: 10000 };
     this.quality = { mode: 'auto', level: this.level, name: QUALITY_LEVELS[this.level].name, pixelDensity: 0, fps: 0 };
     this.setCourse(course);
     this.resize(p.width, p.height);
+    if (gpu) this.attachPlayCanvas(gpu);
+  }
+
+  attachPlayCanvas(stage) {
+    stage.attach(this.p.canvas);
+    this.gpu = stage;
+    this.backdrop = stage.backdrop;
+    this.terrainMesh = stage.terrain;
+    this.spriteBatch = stage.sprites;
+    this.weatherPass = stage.weather;
+    this.gov.lastNow = 0;
+    this.gov.since = 0;
+    this.gov.ft = this.frameBudget || 16.7;
+    this.gov.blocked.fill(0);
+    this.gov.backoff = 10000;
   }
 
   setCourse(course) {
     this.course = course;
+    this.scenery = null;
     this.sky.setSeed(course?.seed ?? 1);
     this.parallax.setSeed(course?.seed ?? 1);
     this.consumed.clear();
     this.flyers.length = 0;
-    if (this.trail) this.trail.n = 0;
+    this.boardTracks.reset();
+    this.carveSpray.reset();
     this.camera.rescueSpan = null;
     this.riders.reset();
+    this.labels.reset();
     this.riders.groundAt = course ? (x) => surfaceY(course, x) : null;
     this.riders.surfaceAt = course ? (x) => course.heightAt(x) : null;
+    this.riders.slopeAt = course ? (x) => course.slopeAt(x) : null;
     // take-off puff for every rider, scaled by speed
     this.riders.onTakeoff = (v) => {
       const sp = Math.hypot(v.vx, v.vy);
@@ -140,7 +179,6 @@ export class Renderer {
     this.particles.reset();
     this.camera.initialized = false;
     this.forceTint = true;
-    if (this.height) this.parallax.build(this.height, this.dpr);
   }
 
   resize(width, height) {
@@ -148,12 +186,6 @@ export class Renderer {
     this.height = Math.max(1, height);
     this.dpr = this.p.pixelDensity ? this.p.pixelDensity() : 1;
     this.camera.resize(this.width, this.height);
-    // ridge strips are drawn into the ≤ 1x background buffer: build at 1x, only when the height changes
-    if (this.parallax.h !== this.height) {
-      this.parallax.build(this.height, 1);
-      this.forceTint = true;
-    }
-    this.effects.resize(this.width, this.height);
   }
 
   worldToScreen(x, y) {
@@ -166,6 +198,7 @@ export class Renderer {
     // Callers may set this every frame: only a real change restarts the governor's measurement.
     if (budget === this.frameBudget) return;
     this.frameBudget = budget;
+    this.gov.lastNow = 0;
     this.gov.since = 0;
     this.gov.ft = this.frameBudget;
   }
@@ -188,7 +221,7 @@ export class Renderer {
   govern() {
     const g = this.gov;
     const now = performance.now();
-    const gap = g.lastNow ? now - g.lastNow : 16.7;
+    const gap = g.lastNow ? now - g.lastNow : (this.frameBudget || 16.7);
     g.lastNow = now;
     if (gap < 250) {
       g.ft = g.ft ? g.ft + (gap - g.ft) * 0.08 : gap;
@@ -197,18 +230,18 @@ export class Renderer {
     const max = QUALITY_LEVELS.length - 1;
     if (this.qMode === 'auto' && g.since > 700) {
       const budget = this.frameBudget || 16.7;
-      // Below 'medium-1x' the picture gets visibly coarse: only go there when frames take more than
-      // twice their budget (a machine without GPU canvas), never for a busy-but-capable one.
-      const severe = g.ft > budget * 2;
-      if (g.ft > budget * 1.17 && this.level < max && (this.level < COARSE_LEVEL || severe)) {
+      const playCanvasActive = this.gpu?.canvas.hidden === false;
+      const canLower = this.level < max && (playCanvasActive || this.level < CANVAS_COMFORT_LEVEL || g.ft > budget * 2);
+      const higher = nextQualityLevel(this.level, -1, this.deviceDpr);
+      if (g.ft > budget * 1.17 && canLower) {
         // over budget: step down, and keep away from the failed level for a while (doubling)
         g.blocked[this.level] = now + g.backoff;
         g.backoff = Math.min(60000, g.backoff * 2);
-        this.level++;
+        this.level = nextQualityLevel(this.level, 1, this.deviceDpr);
         g.since = 0;
         g.ft = budget;
-      } else if (g.ft < budget * 1.03 && this.lastDrawMs < budget * 0.42 && g.since > 4000 && this.level > 0 && now > g.blocked[this.level - 1]) {
-        this.level--;
+      } else if (g.ft < budget * 1.03 && this.lastDrawMs < budget * 0.42 && g.since > 4000 && higher >= 0 && now > g.blocked[higher]) {
+        this.level = higher;
         g.since = 0;
       }
     }
@@ -231,12 +264,15 @@ export class Renderer {
    * Draws one frame. Never throws: a renderer bug must not freeze the game
    * (the error is logged once per message and the canvas state is restored).
    * @param {import('../contracts.js').RenderFrame} frame
+   * @returns {boolean} whether the draw completed
    */
   draw(frame) {
     const ctx = this.p.drawingContext;
     this._saved = false;
+    let painted = false;
     try {
       this.drawFrame(frame);
+      painted = true;
     } catch (e) {
       if (this._saved) ctx.restore();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -248,7 +284,10 @@ export class Renderer {
         this._errors.add(e.message);
         console.error('[Renderer] frame skipped:', e);
       }
+    } finally {
+      this.gpu?.finish(painted);
     }
+    return painted;
   }
 
   drawFrame(frame) {
@@ -266,20 +305,23 @@ export class Renderer {
     const atm = sampleAtmosphere(frame.timeMs, course);
     this.atmosphere = atm;
 
-    if (local.mode !== RiderMode.RESCUE) cam.rescueSpan = null;
-    else if (!cam.rescueSpan) {
-      const f = this.chasmNear(local.x);
-      if (f) cam.rescueSpan = this.spanOf(f);
-    }
     // spectate: follow another rider when the frame asks for it (focusId), local otherwise
     const others = frame.others || [];
     let focus = null;
     if (frame.focusId != null) for (const o of others) if (o.id === frame.focusId && Number.isFinite(o.x) && Number.isFinite(o.y)) focus = o;
     const subject = focus || local;
+    if (subject.mode !== RiderMode.RESCUE) cam.rescueSpan = null;
+    else if (!cam.rescueSpan || cam.prevId !== subject.id) {
+      const event = focus ? null : frame.events?.find((e) => e.type === SimEvent.RESCUE_START);
+      const chasm = (event && this.featureById(event.data?.featureId, subject.x)) || this.chasmNear(subject.x);
+      cam.rescueSpan = chasm ? this.spanOf(chasm) : null;
+    }
     cam.update(subject, course, dt, frame.timeMs, !!frame.cinematic);
     const P = this.palette(atm, t);
-    P.riderX = local.x;
-    P.riderV = Math.hypot(local.vx, local.vy);
+    P.startSignal = frame.startSignal;
+    P.smallRider = 1 - smoothstep(12, 25, cam.scale * RIDER_HEIGHT);
+    P.riderX = subject.x;
+    P.riderV = Math.hypot(subject.vx, subject.vy);
     this.handleEvents(frame.events || [], local, P);
 
     const w = this.width;
@@ -306,11 +348,189 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
     ctx.imageSmoothingEnabled = true;
 
-    this.mark('start');
-    // ---- background (into the reduced-resolution buffer) ----
-    // never below half resolution: lower than that the sky and ridges turn into visible blocks
+    // Keep world resolution independent from the label canvas pixel density.
     const bs = Math.max(0.5, Math.min(1, this.dpr) * Qy.bg);
-    sizeCanvas(this.bg, w * bs, h * bs);
+    const bw = Math.max(1, Math.ceil(w * bs));
+    const bh = Math.max(1, Math.ceil(h * bs));
+    const gpu = this.gpu?.begin(bw, bh);
+    this.terrain.sample(course, cam, L);
+    this.mark('start');
+    this.scenery ??= new TrailScenery(course);
+    if (gpu) {
+      ctx.clearRect(0, 0, w, h);
+      this.backdrop.render(atm, L, course, cam, this.reduced, this.scenery.profileAt(cam.x), this.terrain);
+    } else {
+      this.drawCanvasBackdrop(ctx, atm, L, P, cam, bw, bh);
+    }
+
+    this.mark('haze');
+    // ---- slope ----
+    const x0 = cam.worldX(0) - DECOR_MARGIN;
+    const x1 = cam.worldX(w) + DECOR_MARGIN;
+    const decor = this.scenery.inView(x0, x1, !!gpu);
+    const feats = course.featuresIn(x0, x1);
+    this.glows.n = 0;
+
+    // Everything standing IN the snow is drawn before the snow body so the
+    // slope itself hides its base (no floating huts on steep sections).
+    cam.apply(ctx, dpr);
+    // distance boards are drawn after the decor around them so nothing stands in front of them
+    this.boardXs = this.boardXs || [];
+    this.boardXs.length = 0;
+    const backScenery = gpu ? this.spriteBatch.begin(cam) : null;
+    for (const d of decor) if (isDistantLandmark(d)) this.drawScenery(ctx, d, P, course, backScenery);
+    const banks = this.mist.layout(cam, L, course, this.terrain.chasms, atm, Qy.fog);
+    if (banks.length) {
+      if (backScenery) this.mist.queue(backScenery, P, banks);
+      else {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.mist.draw(ctx, P, banks);
+        ctx.restore();
+      }
+    }
+    for (const d of decor) if ((d.depth || 0) > 0 && !isDistanceBoard(d) && !isDistantLandmark(d)) this.drawScenery(ctx, d, P, course, backScenery);
+    for (const d of decor) if ((d.depth || 0) === 0 && !isDistanceBoard(d)) this.drawScenery(ctx, d, P, course, backScenery);
+    if (!backScenery) {
+      ctx.font = BOARD_FONT;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+    }
+    for (const d of decor) if (isDistanceBoard(d)) {
+      this.drawScenery(ctx, d, P, course, backScenery);
+      this.boardXs.push(d.x);
+    }
+    if (!backScenery) ctx.textAlign = 'start';
+    for (const f of feats) if (f.type === 'grind' && !isGroundIce(f, course)) {
+      if (backScenery) drawGroundArtwork(backScenery, f, P, course, this.consumed);
+      else this.features.draw(ctx, f, P, course, this.consumed);
+    }
+    backScenery?.draw(L);
+    this.mark('decorBack');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (gpu) {
+      this.terrainMesh.renderSurface(this.terrain, course, cam, L, atm);
+    } else {
+      this.terrain.drawBody(ctx, atm, cam, L);
+      this.terrain.drawChasms(ctx, atm, cam, L, course);
+      this.terrain.drawLip(ctx, atm, cam);
+    }
+    this.mark('terrainBody');
+    this.mark('chasmsLip');
+    const frontScenery = gpu ? this.spriteBatch.begin(cam) : null;
+    const nearScenery = decor.filter((d) => d.depth < 0 && !this.boardXs.some((bx) => Math.abs(bx - d.x) < 160));
+    drawSnowDrift(ctx, frontScenery, course, cam, feats, P, Qy.weather, this.reduced);
+    drawFinishLine(ctx, frontScenery, this.terrain, cam, P, course.finishX);
+    drawSnowLight(ctx, frontScenery, decor, feats, this.terrain, course, cam, P, atm, nearScenery);
+    cam.apply(ctx, dpr);
+    for (const f of feats) {
+      if (f.type === 'pickup' || (f.type === 'grind' && !isGroundIce(f, course))) continue;
+      if (frontScenery) drawGroundArtwork(frontScenery, f, P, course, this.consumed);
+      else this.features.draw(ctx, f, P, course, this.consumed);
+    }
+    if (!frame.cinematic) {
+      this.boardTracks.update(subject, course, feats, dt);
+      this.boardTracks.draw(ctx, frontScenery, P, cam.scale);
+      if (!frontScenery) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawRiderShadows(ctx, frontScenery, this.terrain, course, cam, P, subject, local, others);
+      if (!frontScenery) cam.apply(ctx, dpr);
+    }
+    this.drawGlows(ctx);
+    this.glows.n = 0;
+
+    // Near scenery frames the trail without covering riders or pickups.
+    for (const d of nearScenery) this.drawScenery(ctx, d, P, course, frontScenery);
+    this.mark('features');
+    this.emitContinuous(frame, dt, P, feats);
+    this.particles.update(dt, course);
+    this.particles.drawGroundPowder(ctx, frontScenery, frontScenery ? P.particlePalette : P.particleColors);
+    for (const f of feats) if (f.type === 'pickup') {
+      if (frontScenery) drawPickupArtwork(frontScenery, f, P, this.consumed);
+      else this.features.drawPickup(ctx, f, P, this.consumed);
+    }
+    frontScenery?.draw(L);
+    const batch = gpu ? this.spriteBatch.begin(cam) : null;
+    for (const v of others) if (v !== focus) this.riders.draw(ctx, v, P, dt, batch, grindContact(course, feats, v));
+    this.riders.draw(ctx, local, P, dt, batch, grindContact(course, feats, local));
+    if (focus) {
+      // the followed rider is drawn with local-level prominence, last
+      const fv = Object.assign(this._focusView || (this._focusView = {}), focus);
+      fv.isLocal = true;
+      this.riders.draw(ctx, fv, P, dt, batch, grindContact(course, feats, fv));
+    }
+    this.drawWhooshes(ctx, local, others, dt, batch);
+    this.drawAccents(ctx, dt, batch);
+    this.riders.drawDeparting(ctx, P, dt, batch);
+    this.drawFlyers(ctx, local, dt, batch);
+    this.mark('riders');
+    if (batch) {
+      this.particles.queuePowder(batch, P.particlePalette);
+      this.particles.queueEffects(batch, P.particlePalette);
+      batch.draw(L);
+    } else {
+      this.particles.draw(ctx, P.particleColors);
+    }
+    this.drawGlows(ctx);
+    this.glows.n = 0;
+    this.mark('particles');
+    this.riders.sweep();
+
+    this.mark('front');
+    // ---- screen-space overlays ----
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    L.weatherScale = Qy.weather;
+    this.mark('fog');
+    const showLabels = !frame.cinematic && frame.phase !== Phase.RESULTS;
+    const hazards = Qy.fg || showLabels ? this.hazardsAhead(subject, feats, cam) : null;
+    const trees = Qy.fg ? this.foreground.layout(cam, L, course, subject, others, hazards, feats, this.consumed) : null;
+    if (trees?.length) {
+      if (gpu) {
+        const front = this.spriteBatch.begin(cam);
+        this.foreground.queue(front, P, trees);
+        front.draw(L);
+      } else {
+        this.foreground.draw(ctx, P, trees);
+      }
+    }
+    this.mark('fgPines');
+    this.mark('precip');
+    const boostT = local.boostLevel ? (this.reduced ? 0.12 : 0.3) * local.boostLevel : 0;
+    this.boostFx += (boostT - this.boostFx) * (1 - Math.exp(-dt * 5));
+    this.pulse *= Math.exp(-dt * 4);
+    const fx = {
+      reduced: !!this.reduced, vignette: Qy.vignette, rx: cam.sx(local.x),
+      ryy: cam.sy(local.y) - 18 * cam.scale, ry: cam.sy(local.y) - 20 * cam.scale,
+      boost: frame.cinematic ? 0 : this.boostFx, pulse: this.pulse,
+      dir: Math.PI + Math.atan2(local.vy, local.vx),
+    };
+    const burst = this.effects.burst;
+    if (gpu) {
+      this.weatherPass.render(atm, L, course.seed, fx, burst);
+      if (burst && (t < burst.t0 || t - burst.t0 > 0.3 + 0.08 * burst.level)) this.effects.burst = null;
+    } else {
+      this.weather.drawPrecip(ctx, atm, L);
+      this.effects.drawPost(ctx, atm, P, L, fx);
+    }
+
+    this.mark('post');
+    if (showLabels) {
+      this.labels.draw(ctx, subject, focus ? [local, ...others] : others, this.riders.vis, cam, hazards, {
+        namesVisible: frame.phase !== Phase.COUNTDOWN, markers: frame.markers, bounds: frame.labelBounds, dt,
+      });
+    }
+    this.mark('tags');
+    ctx.restore();
+    this._saved = false;
+    this.lastDrawMs = performance.now() - t0;
+  }
+
+  drawCanvasBackdrop(ctx, atm, L, P, cam, width, height) {
+    const { w, h } = L;
+    sizeCanvas(this.bg, width, height);
+    if (this.parallax.h !== h) {
+      this.parallax.build(h, 1);
+      this.forceTint = true;
+    }
     const bctx = this.bgCtx;
     bctx.setTransform(this.bg.width / w, 0, 0, this.bg.height / h, 0, 0);
     bctx.globalAlpha = 1;
@@ -318,6 +538,8 @@ export class Renderer {
     // ---- sky ----
     this.sky.stormDim = atm.weather === 'storm' ? Math.max(0, 1 - 1.1 * atm.weatherAmt) : atm.weather === 'fog' ? 1 - 0.5 * atm.weatherAmt : 1;
     this.sky.drawGradient(bctx, atm, L);
+    const light = horizonLight(atm, w / h);
+    drawHorizonLight(bctx, light, L, 0.74);
     this.sky.drawStars(bctx, atm, L);
     this.sky.drawBodies(bctx, atm, L);
     this.sky.drawClouds(bctx, atm, L, 0);
@@ -334,7 +556,7 @@ export class Renderer {
     const haze = P.haze;
     const mist = 0.18 + (atm._fog ?? 0) * 0.45 + (atm.weather === 'snow' ? 0.08 * atm.weatherAmt : 0);
     for (let i = 0; i < 5; i++) {
-      const { base } = this.parallax.drawLayer(bctx, i, L);
+      const { base } = this.parallax.drawLayer(bctx, i, L, light);
       // valley mist band at the foot of the layer
       const by = base - h * 0.1;
       const bh = h * 0.12;
@@ -361,111 +583,16 @@ export class Renderer {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(this.bg, 0, 0, this.bg.width, this.bg.height, 0, 0, w, h);
     ctx.imageSmoothingQuality = 'low';
+  }
 
-    this.mark('haze');
-    // ---- slope ----
-    this.terrain.sample(course, cam, L);
-    const x0 = cam.worldX(0) - DECOR_MARGIN;
-    const x1 = cam.worldX(w) + DECOR_MARGIN;
-    const decor = course.decorIn(x0, x1);
-    const feats = course.featuresIn(x0, x1);
-    this.glows.n = 0;
-
-    // Everything standing IN the snow is drawn before the snow body so the
-    // slope itself hides its base (no floating huts on steep sections).
-    cam.apply(ctx, dpr);
-    // distance boards are drawn after the decor around them so nothing stands in front of them
-    const isBoard = (d) => d.type === 'banner' && (d.variant | 0) >= 50;
-    this.boardXs = this.boardXs || [];
-    this.boardXs.length = 0;
-    for (const d of decor) if ((d.depth || 0) > 0 && !isBoard(d)) this.decor.draw(ctx, d, P, course);
-    for (const d of decor) if ((d.depth || 0) === 0 && !isBoard(d)) this.decor.draw(ctx, d, P, course);
-    ctx.font = BOARD_FONT;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (const d of decor) if (isBoard(d)) {
-      this.decor.draw(ctx, d, P, course);
-      this.boardXs.push(d.x);
+  drawScenery(ctx, decor, palette, course, batch) {
+    if (!batch && decor.type === 'viaduct') {
+      drawCanvasViaduct(ctx, decor, palette, course);
+      return;
     }
-    ctx.textAlign = 'start';
-    for (const f of feats) if (f.type === 'grind' && !isGroundIce(f, course)) this.features.draw(ctx, f, P, course, this.consumed);
-    this.mark('decorBack');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.terrain.drawBody(ctx, atm, cam, L);
-    this.mark('terrainBody');
-    this.terrain.drawChasms(ctx, atm, cam, L, course);
-    this.terrain.drawLip(ctx, atm, cam);
-
-    this.mark('chasmsLip');
-    // fog lies over the terrain but UNDER features, riders and pickups: it never veils a hazard
-    if (Qy.fog || atm.weather === 'fog') this.weather.drawFog(ctx, atm, L);
-    cam.apply(ctx, dpr);
-    if (!frame.cinematic) this.drawTrail(ctx, local, dt, P);
-    for (const f of feats) if (f.type !== 'pickup' && (f.type !== 'grind' || isGroundIce(f, course))) this.features.draw(ctx, f, P, course, this.consumed);
-    this.drawGlows(ctx);
-    this.glows.n = 0;
-
-    // front-layer decor (bigger, darker, nearer the camera) still goes behind the riders: a tree
-    // must never hide a rider, least of all mid-crash
-    for (const d of decor) if ((d.depth || 0) < 0 && !this.boardXs.some((bx) => Math.abs(bx - d.x) < 160)) this.decor.draw(ctx, d, P, course);
-
-    this.mark('features');
-    // ---- riders & effects ----
-    this.emitContinuous(frame, dt, P, feats);
-    this.particles.update(dt);
-    for (const f of feats) if (f.type === 'pickup') this.features.drawPickup(ctx, f, P, this.consumed);
-    for (const v of others) if (v !== focus) this.riders.draw(ctx, v, P, dt);
-    this.riders.draw(ctx, local, P, dt);
-    if (focus) {
-      // the followed rider is drawn with local-level prominence, last
-      const fv = Object.assign(this._focusView || (this._focusView = {}), focus);
-      fv.isLocal = true;
-      this.riders.draw(ctx, fv, P, dt);
+    if (!batch || !drawSceneryArtwork(batch, decor, palette, course)) {
+      this.decor.draw(ctx, decor, palette, course);
     }
-    this.drawWhooshes(ctx, local, others, dt);
-    this.drawAccents(ctx, dt);
-    this.riders.drawDeparting(ctx, P, dt);
-    this.drawFlyers(ctx, local, dt);
-    this.mark('riders');
-    this.particles.draw(ctx, P.particleColors);
-    this.drawGlows(ctx);
-    this.glows.n = 0;
-    this.mark('particles');
-    this.drawGlows(ctx);
-    this.glows.n = 0;
-    this.riders.sweep();
-
-    this.mark('front');
-    // ---- screen-space overlays ----
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    L.weatherScale = Qy.weather;
-    this.mark('fog');
-    if (Qy.fg) this.effects.drawForeground(ctx, cam, P, L, course.startX, cam.sx(local.x), this.hazardsAhead(local, feats, cam));
-    this.mark('fgPines');
-    this.weather.drawPrecip(ctx, atm, L);
-    this.mark('precip');
-    const boostT = local.boostLevel ? (this.reduced ? 0.12 : 0.3) * local.boostLevel : 0;
-    this.boostFx += (boostT - this.boostFx) * (1 - Math.exp(-dt * 5));
-    this.pulse *= Math.exp(-dt * 4);
-    this.effects.drawPost(ctx, atm, P, L, { reduced: !!this.reduced, vignette: Qy.vignette, rx: cam.sx(local.x), ryy: cam.sy(local.y) - 18 * cam.scale, boost: frame.cinematic ? 0 : this.boostFx, pulse: this.pulse, dir: Math.PI + Math.atan2(local.vy, local.vx), ry: cam.sy(local.y) - 20 * cam.scale });
-
-    this.mark('post');
-    // name tags of ghosts (not on cinematic screens), staggered when their x-ranges collide;
-    // then edge markers for the nearest rider off screen ahead and behind
-    // (none on the results screen either: tags and markers would sit on the podium text)
-    if (!frame.cinematic && frame.phase !== Phase.RESULTS) {
-      ctx.font = TAG_FONT;
-      if ('letterSpacing' in ctx) ctx.letterSpacing = '1px';
-      ctx.textBaseline = 'middle';
-      this.drawTags(ctx, local, others, focus, cam, P);
-      ctx.font = MARKER_FONT;
-      this.drawMarkers(ctx, local, others, focus, frame.markers, cam, P, dt, feats);
-      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-    }
-    this.mark('tags');
-    ctx.restore();
-    this._saved = false;
-    this.lastDrawMs = performance.now() - t0;
   }
 
   /**
@@ -475,7 +602,8 @@ export class Renderer {
   mark(name) {
     if (!this.profile) return;
     // force the deferred canvas to rasterise what was recorded so far, so the time is attributed
-    this.p.drawingContext.getImageData(0, 0, 1, 1);
+    if (this.gpu?.frameActive) this.gpu.sync();
+    else this.p.drawingContext.getImageData(0, 0, 1, 1);
     const now = performance.now();
     if (name !== 'start') {
       const pr = (this.prof = this.prof || {});
@@ -518,8 +646,13 @@ export class Renderer {
       wind: atm.weather === 'storm' ? atm.weatherAmt : atm.weather === 'snow' ? atm.weatherAmt * 0.4 : 0,
       glow: this.glowFn || (this.glowFn = (x, y, r, a, c) => this.pushGlow(x, y, r, a, c)),
     };
-    // particle colours: 0 snow, 1 shade, 2 rock, 3 warm, 4 white, 5 gold, 6 local player
-    P.particleColors = [rgba(mix(snow, [255, 255, 255], 0.3)), rgba(mix(snow, shade, 0.5)), rgba(P.rockDark), rgba([255, 170, 70]), '#ffffff', '#ffd75a', this.prevLocal?.color || '#ffffff', ...FESTIVE.map((c) => rgba(mix(c, sil, 0.1 + 0.3 * night))), rgba(P.bark), rgba(mix(snow, [150, 215, 245], 0.55))];
+    // Particle colours: snow, shade, rock, warm, white, gold, rider, festive, bark, ice, ash.
+    P.particlePalette = [
+      mix(snow, [255, 255, 255], 0.3), mix(snow, shade, 0.5), P.rockDark,
+      [255, 170, 70], [255, 255, 255], [255, 215, 90], hex(this.prevLocal?.color || '#ffffff'),
+      ...FESTIVE.map((c) => mix(c, sil, 0.1 + 0.3 * night)), P.bark, mix(snow, [150, 215, 245], 0.55), mix(P.shadeDeep, haze, 0.45),
+    ];
+    P.particleColors = P.particlePalette.map((color) => rgba(color));
     P.accentGlow = accent;
     return P;
   }
@@ -582,6 +715,7 @@ export class Renderer {
           const k = clamp(d.impact ?? 0.4, 0, 1);
           const sketchy = !!d.sketchy || d.clean === false;
           this.landingFx(local, k, sketchy);
+          this.boardTracks.interrupt(local.id, Math.min(1, 0.25 + k * (sketchy ? 1 : 0.7)));
           this.riders.landed(local.id, k, sketchy);
           // weight: a tiny downward settle of the frame (≤ 6 px), no shake on a normal landing
           cam.dip(6 * k);
@@ -589,17 +723,15 @@ export class Renderer {
           break;
         }
         case SimEvent.RESCUE_START: {
-          // puff at the pit edge, then the camera frames both lips
+          // Powder marks the fall at the lip.
           this.burst(local.x, local.y, 22, 180, 0);
           this.particles.spawn(PK.RING, local.x, local.y - 10, 0, 0, 0.6, 46, 4, 0, 0);
           const f = this.featureById(d.featureId, local.x) || this.chasmNear(local.x);
-          cam.rescueSpan = f ? this.spanOf(f) : null;
           if (f) this.pushAccent(f.x0, Number.isFinite(f.y0) ? f.y0 : course.heightAt(f.x0 - 1), 46);
           break;
         }
         case SimEvent.CRASH:
           this.accentFeature(d.cause, Number.isFinite(d.x) ? d.x : local.x);
-          if (d.cause === 'log' || d.cause === 'snowman' || d.cause === 'spikes') this.obstacleFx(d.cause, x, y, local, 0.6);
           this.burst(x, y, 40, 300, 0);
           this.burst(x, y, 14, 160, 1);
           cam.addShake(6);
@@ -607,15 +739,13 @@ export class Renderer {
         case SimEvent.ROCK_SMASH: {
           if (d.featureId != null) this.consumed.add(d.featureId);
           const f = this.featureById(d.featureId, x);
-          if (f && (f.type === 'log' || f.type === 'snowman' || f.type === 'spikes')) {
-            this.obstacleFx(f.type, f.x, this.course.heightAt(f.x), local, 1);
+          if (f && (f.type === 'log' || f.type === 'snowman' || f.type === 'spikes' || f.type === 'rock')) {
+            this.obstacleFx(f, local.vx);
             cam.addShake(3);
             break;
           }
           if (f && f.type === 'campfire') {
-            // shield through a campfire: logs scatter, embers burst, a puff of smoke
-            for (let i = 0; i < 26; i++) ps.spawn(PK.EMBER, x + ps.rand(-10, 10), y - ps.rand(4, 20), local.vx * 0.3 + ps.rand(-160, 160), ps.rand(-320, -60), ps.rand(0.5, 1.2), ps.rand(1.6, 3), 3, 500, 1);
-            this.burst(x, y - 6, 14, 160, 1);
+            scatterCampfire(ps, f, course, local.vx);
             cam.addShake(2.5);
             break;
           }
@@ -658,15 +788,20 @@ export class Renderer {
           }
           break;
         case SimEvent.JUMP:
-          // the take-off puff comes from the riders' take-off hook (scaled by speed)
+          this.boardTracks.interrupt(local.id);
+          // The mode change normally cues the powder, but a short hop can fall between draws.
+          if (local.mode !== RiderMode.AIR) this.riders.onTakeoff?.(local);
           break;
-        case SimEvent.GRIND_START:
-          for (let i = 0; i < 10; i++) ps.spawn(PK.SPARK, local.x, local.y, local.vx * 0.3 + ps.rand(-120, 80), ps.rand(-200, -40), ps.rand(0.2, 0.45), 1.4, 3, 900, 1);
+        case SimEvent.GRIND_START: {
+          const f = this.featureById(d.featureId, local.x);
+          const contact = f && grindContact(course, [f], local);
+          if (contact) for (let i = 0; i < 9; i++) this.grindSpark(local, contact, true);
           break;
+        }
         case SimEvent.FINISH: {
-          // confetti from the finish arch banner, mostly in the rider's colour
-          const ax = course.finishX + 75;
-          const ay = course.heightAt(ax) - 125;
+          const arch = finishArchProfile(course);
+          const ax = arch.x;
+          const ay = arch.y + (arch.leftTop + arch.rightTop) / 2 + 10;
           const nConf = this.reduced ? 30 : 90;
           for (let i = 0; i < nConf; i++) {
             const a = -Math.PI / 2 + ps.rand(-1.1, 1.1);
@@ -679,6 +814,7 @@ export class Renderer {
           break;
         }
         case SimEvent.RESPAWN:
+          this.boardTracks.interrupt(local.id);
           ps.spawn(PK.RING, x, y - 20, 0, 0, 0.6, 50, 4, 0, 0);
           this.burst(x, y, 16, 120, 0);
           break;
@@ -688,112 +824,50 @@ export class Renderer {
     }
   }
 
-  /** Smash / crash effect per obstacle kind (strength 1 = smashed through with the shield). */
-  obstacleFx(type, x, y, local, k) {
+  /** Debris inherits the shape and position of the broken obstacle. */
+  obstacleFx(f, riderVx) {
     const ps = this.particles;
-    const vx = local.vx * 0.35;
+    const { type, x } = f;
+    const y = this.course.heightAt(x);
+    const vx = riderVx * 0.35;
     if (type === 'log') {
-      // splinters + a puff of snow from the cap
-      for (let i = 0; i < 22 * k; i++) ps.spawn(PK.SHARD, x + ps.rand(-30, 30), y - ps.rand(4, 20), vx + ps.rand(-140, 220), ps.rand(-360, -80), ps.rand(0.6, 1.1), ps.rand(2.5, 6), i % 3 ? 13 : 2, 1100, 0.6);
-      this.burst(x, y - 10, 14 * k, 180, 0);
+      const half = f.w * 0.42;
+      for (let i = 0; i < 16; i++) {
+        const px = x + ps.rand(-half, half);
+        ps.spawn(PK.WOOD, px, this.course.heightAt(px) - ps.rand(4, f.h), vx + ps.rand(-155, 180),
+          ps.rand(-325, -110), ps.rand(0.86, 1.24), ps.rand(3.8, 8.5), 13, 970, 0.9);
+      }
+      this.burst(x, y - f.h * 0.75, 16, 167, 0);
     } else if (type === 'snowman') {
-      // big soft snow explosion and the hat flying off
-      for (let i = 0; i < 46 * k; i++) {
+      const h = f.h;
+      for (let i = 0; i < 30; i++) {
         const a = -Math.PI * ps.rand(0.05, 0.95);
         const sp = ps.rand(60, 320);
-        ps.spawn(PK.PUFF, x + ps.rand(-10, 10), y - ps.rand(5, 50), vx * 0.5 + Math.cos(a) * sp, Math.sin(a) * sp, ps.rand(0.6, 1.3), ps.rand(3, 8), i % 4 ? 0 : 1, 300, 2.2);
+        ps.spawn(PK.PUFF, x + ps.rand(-10, 10), y - ps.rand(5, h), vx * 0.5 + Math.cos(a) * sp, Math.sin(a) * sp, ps.rand(0.6, 1.3), ps.rand(3, 8), i % 4 ? 0 : 1, 300, 2.2);
       }
-      ps.spawn(PK.HAT, x, y - 55, vx + 120, -380, 1.6, 6, 2, 900, 0.3);
-      for (let i = 0; i < 6; i++) ps.spawn(PK.SHARD, x, y - 30, vx + ps.rand(-90, 160), ps.rand(-300, -100), 0.9, 2.5, 2, 1000, 0.6);
+      ps.spawn(PK.HAT, x + 2, y - h * 0.94, vx + 132, -345, 1.4, h * 0.14, 2, 900, 0.4);
+      for (let i = 0; i < 9; i++) ps.spawn(PK.SNOW_CHUNK, x + ps.rand(-9, 9), y - ps.rand(6, h * 0.87),
+        vx + ps.rand(-145, 150), ps.rand(-290, -110), ps.rand(0.8, 1.16), ps.rand(3.4, 8.1), 1, 960, 1.2);
+    } else if (type === 'spikes') {
+      const half = f.w * 0.45;
+      for (let i = 0; i < 22; i++) {
+        const px = x + ps.rand(-half, half);
+        ps.spawn(PK.SHARD, px, this.course.heightAt(px) - ps.rand(2, f.h), vx + ps.rand(-120, 180),
+          ps.rand(-300, -85), ps.rand(0.58, 1.02), ps.rand(2.5, 5.5), 14, 980, 0.8);
+      }
+      for (let i = 0; i < 10; i++) ps.spawn(PK.SPARKLE, x + ps.rand(-half, half), y - ps.rand(4, 25),
+        ps.rand(-60, 60), ps.rand(-120, -10), ps.rand(0.34, 0.65), ps.rand(3, 6), 4, 200, 2);
     } else {
-      // ice glitter
-      for (let i = 0; i < 26 * k; i++) ps.spawn(PK.SHARD, x + ps.rand(-60, 60), y - ps.rand(2, 12), vx + ps.rand(-120, 200), ps.rand(-300, -60), ps.rand(0.5, 1), ps.rand(2, 4.5), 14, 1000, 0.7);
-      for (let i = 0; i < 16 * k; i++) ps.spawn(PK.SPARKLE, x + ps.rand(-60, 60), y - ps.rand(4, 30), ps.rand(-60, 60), ps.rand(-120, -10), ps.rand(0.4, 0.9), ps.rand(3, 6), 4, 200, 2);
-    }
-  }
-
-  /** Name tags above ghosts; colliding x-ranges are staggered upward by row. */
-  drawTags(ctx, local, others, focus, cam, P) {
-    const w = this.width;
-    const h = this.height;
-    const lp = cam.worldToScreen(local.x, local.y);
-    const rows = (this._tagRows = this._tagRows || []);
-    rows.length = 0;
-    const list = (this._tagList = this._tagList || []);
-    list.length = 0;
-    for (const v of others) {
-      if (v === focus) continue;
-      const sp = cam.worldToScreen(v.x, v.y);
-      if (sp.x < -40 || sp.x > w + 40 || sp.y < -40 || sp.y > h + 40) continue;
-      list.push([sp.x, sp.y - 54 * cam.scale, v, Math.hypot(sp.x - lp.x, sp.y - 54 * cam.scale - (lp.y - 30 * cam.scale))]);
-    }
-    list.sort((a, b) => a[0] - b[0]);
-    const half = 34; // ≈ half a tag width
-    for (const [x, y, v, near] of list) {
-      let row = 0;
-      for (const [rx, ry, rr] of rows) if (Math.abs(rx - x) < half * 2 + 4 && Math.abs(ry - y) < 20 && rr >= row) row = rr + 1;
-      rows.push([x, y, row]);
-      this.riders.drawTag(ctx, v, x, y - row * 18, smoothstep(60, 110, near), P);
-    }
-  }
-
-  /**
-   * Edge markers for the nearest rider off screen ahead (right) and behind (left): a chevron in
-   * the rider's colour with the name and, if the frame supplies it, the time gap. Fades in/out,
-   * at most two, kept inside the safe band and dimmed where a hazard is near that edge.
-   */
-  drawMarkers(ctx, local, others, focus, markers, cam, P, dt, feats) {
-    const w = this.width;
-    const h = this.height;
-    let ahead = null;
-    let behind = null;
-    let aX = Infinity;
-    let bX = -Infinity;
-    for (const v of others) {
-      if (v === focus) continue;
-      const sx = cam.sx(v.x);
-      if (sx > w + 10 && sx < aX) {
-        aX = sx;
-        ahead = v;
-      } else if (sx < -10 && sx > bX) {
-        bX = sx;
-        behind = v;
-      }
-    }
-    const st = (this._markers = this._markers || new Map());
-    for (const [id, m] of st) m.want = 0;
-    for (const [v, side] of [
-      [ahead, 1],
-      [behind, -1],
-    ]) {
-      if (!v) continue;
-      let m = st.get(v.id);
-      if (!m) st.set(v.id, (m = { a: 0, want: 0 }));
-      m.want = 1;
-      m.side = side;
-      m.v = v;
-      const top = side < 0 ? Math.max(h * 0.3, 130) : h * 0.28;
-      const bot = side < 0 ? Math.min(h * 0.72, h - 140) : h * 0.72;
-      m.y = clamp(cam.sy(v.y) - 20 * cam.scale, top, bot);
-    }
-    const haz = this.hazards;
-    for (const [id, m] of st) {
-      m.a += (m.want - m.a) * (1 - Math.exp(-dt * 8));
-      if (m.a < 0.02 && !m.want) {
-        st.delete(id);
-        continue;
-      }
-      let gap = null;
-      if (markers) for (const mk of markers) if (mk.id === id && Number.isFinite(mk.gapS)) gap = mk.gapS;
-      // dim when a hazard sits near this edge
-      let dim = 1;
-      if (haz && m.side > 0) for (let k = 0; k < haz.n; k++) if (haz.r[k] > w - 140) dim = 0.45;
-      this.riders.drawMarker(ctx, m.v, m.side, m.side > 0 ? w - 10 : 10, m.y, m.a * dim, gap, P);
+      const radius = f.size;
+      for (let i = 0; i < 15; i++) ps.spawn(PK.SHARD, x + ps.rand(-radius * 0.7, radius * 0.7),
+        y - ps.rand(radius * 0.13, radius), vx + ps.rand(-165, 170), ps.rand(-320, -98),
+        ps.rand(0.76, 1.22), ps.rand(radius * 0.19, radius * 0.52), 2, 1080, 0.84);
+      this.burst(x, y - radius * 0.46, 14, 195, 0);
     }
   }
 
   /** Overtakes near the local rider: a brief streak from the passer to the passed. */
-  drawWhooshes(ctx, local, others, dt) {
+  drawWhooshes(ctx, local, others, dt, batch) {
     const sg = (this._passSign = this._passSign || new Map());
     const list = (this._whoosh = this._whoosh || []);
     for (const v of others) {
@@ -807,7 +881,8 @@ export class Renderer {
       if (prev && prev !== sign && list.length < 4) list.push({ x0: sign > 0 ? local.x : v.x, y0: (sign > 0 ? local.y : v.y) - 20, x1: sign > 0 ? v.x : local.x, y1: (sign > 0 ? v.y : local.y) - 20, color: hex(sign > 0 ? v.color : local.color), age: 0 });
       sg.set(v.id, sign);
     }
-    ctx.lineCap = 'round';
+    if (batch) batch.space(0, 0);
+    else ctx.lineCap = 'round';
     for (let i = list.length - 1; i >= 0; i--) {
       const wh = list[i];
       wh.age += dt;
@@ -816,6 +891,31 @@ export class Renderer {
         continue;
       }
       const u = wh.age / 0.45;
+      if (batch) {
+        const c = mix(wh.color, [255, 255, 255], 0.35);
+        const points = 11;
+        const x0 = wh.x0 - 120;
+        const midX = (wh.x0 + wh.x1) / 2;
+        for (let strand = -1; strand <= 1; strand++) {
+          let px = x0;
+          const y0 = wh.y0 + 6 + strand * 7;
+          const y1 = wh.y1 + strand * 4;
+          const midY = Math.min(wh.y0, wh.y1) - 22 + strand * 6;
+          let py = y0;
+          const width = (strand === 0 ? 3.3 : 1.5) * (1 - u) + 0.75;
+          for (let j = 1; j <= points; j++) {
+            const k = j / points;
+            const inv = 1 - k;
+            const x = x0 * inv * inv + 2 * midX * inv * k + wh.x1 * k * k;
+            const y = y0 * inv * inv + 2 * midY * inv * k + y1 * k * k;
+            const alpha = Math.sin(Math.PI * (j - 0.5) / points) * 0.76 * (1 - u);
+            batch.line(px, py, x, y, width, c, alpha);
+            px = x;
+            py = y;
+          }
+        }
+        continue;
+      }
       const g = ctx.createLinearGradient(wh.x0 - 120, wh.y0, wh.x1, wh.y1);
       g.addColorStop(0, rgba(wh.color, 0));
       g.addColorStop(0.65, rgba(mix(wh.color, [255, 255, 255], 0.35), 0.85 * (1 - u)));
@@ -860,10 +960,11 @@ export class Renderer {
     a.push({ x, y, r, age: 0 });
   }
 
-  drawAccents(ctx, dt) {
+  drawAccents(ctx, dt, batch) {
     const a = this._accents;
     if (!a || !a.length) return;
-    ctx.lineWidth = 2.5;
+    if (batch) batch.space(0, 0);
+    else ctx.lineWidth = 2.5;
     for (let i = a.length - 1; i >= 0; i--) {
       const ac = a[i];
       ac.age += dt;
@@ -874,6 +975,10 @@ export class Renderer {
       for (const off of [0, 0.25]) {
         const u = clamp((ac.age - off) / 0.6, 0, 1);
         if (u <= 0 || u >= 1) continue;
+        if (batch) {
+          batch.arc(ac.x, ac.y, ac.r * (0.8 + 0.9 * u), 2.1, 0, Math.PI * 2, [255, 246, 222], 0.85 * (1 - u));
+          continue;
+        }
         ctx.strokeStyle = `rgba(255,255,255,${0.85 * (1 - u)})`;
         ctx.beginPath();
         ctx.arc(ac.x, ac.y, ac.r * (0.8 + 0.9 * u), 0, Math.PI * 2);
@@ -888,15 +993,8 @@ export class Renderer {
    * the finish approaches. Drawn into the background buffer between ridge layers 3 and 4.
    */
   drawBeacon(ctx, atm, L, P, cam) {
-    const c = this.course;
-    const d = c.finishX - cam.x;
-    if (d < -1500 || d > c.length * 0.65) return;
-    const fade = clamp((c.length * 0.65 - d) / 2500, 0, 1) * clamp((d + 1500) / 1500, 0, 1);
+    const { x, y: base, height: hT, opacity: fade } = finishBeacon(this.course, cam, L);
     if (fade <= 0.01) return;
-    const u = 1 - Math.exp(-Math.max(0, d) / 16000);
-    const x = cam.anchorX + 80 + L.w * 0.5 * u;
-    const hT = L.h * (0.15 + 0.2 * (1 - u));
-    const base = L.h * 0.72 + L.vshift * 0.25;
     const col = mix(hex(atm.ridges[3]), P.sil, 0.35);
     const t = L.t;
     ctx.save();
@@ -970,93 +1068,57 @@ export class Renderer {
   }
 
   chasmNear(x) {
-    for (const f of this.course.featuresIn(x - 600, x + 600)) if (f.type === 'chasm') return f;
-    return null;
+    let nearest = null;
+    let distance = Infinity;
+    for (const f of this.course.featuresIn(x - 600, x + 600)) {
+      if (f.type !== 'chasm') continue;
+      const gap = Math.max(0, f.x0 - x, x - f.x1);
+      if (gap === 0) return f;
+      if (gap < distance) {
+        nearest = f;
+        distance = gap;
+      }
+    }
+    return nearest;
   }
 
-  /**
-   * Touchdown: a powder sheet thrown forward plus two spray arcs from the board tips,
-   * all scaled by the impact; a sketchy landing is bigger and messier.
-   */
+  /** Touchdown debris follows the surface under the board. */
   landingFx(v, k, sketchy) {
-    const ps = this.particles;
-    const ca = Math.cos(v.angle);
-    const sa = Math.sin(v.angle);
-    const m = sketchy ? 1.6 : 1;
-    const n = Math.round((10 + 34 * k) * m);
-    for (let i = 0; i < n; i++) {
-      // forward sheet: low, fast, fanning along the slope
-      const f = ps.rand(0.35, 0.95);
-      ps.spawn(PK.PUFF, v.x + ca * ps.rand(-6, 14), v.y + sa * 6 - ps.rand(0, 4), v.vx * f + ps.rand(-40, 40) * m, v.vy * f - ps.rand(40, 170) * (0.4 + k) * m, ps.rand(0.35, 0.8), ps.rand(1.6, 4) * (0.8 + 0.5 * k), sketchy && i % 3 === 0 ? 1 : 0, 520, 3.4);
+    if (onGroundIce(this.course, this.course.featuresIn(v.x, v.x), v.x)) {
+      const y = this.course.heightAt(v.x);
+      const chips = Math.round(8 + k * 19 + (sketchy ? 6 : 0));
+      for (let i = 0; i < chips; i++) this.iceChip(v.x, y, v.vx, k);
+      return;
     }
-    for (const side of [-1, 1]) {
-      // two arcs: from each tip, up and back
-      const tx = v.x + ca * 15 * side * 0.8;
-      const ty = v.y + sa * 15 * side * 0.8;
-      for (let i = 0; i < Math.round((6 + 14 * k) * m); i++) {
-        const u = i / (6 + 14 * k);
-        ps.spawn(PK.PUFF, tx, ty - 2, -v.vx * (0.05 + 0.2 * u) + side * ps.rand(10, 60) * m, -(120 + 220 * k) * (0.6 + 0.6 * u) * ps.rand(0.8, 1.1), ps.rand(0.4, 0.75), ps.rand(1.4, 3.2), 0, 700, 2.4);
-      }
-    }
-    if (k > 0.6) {
-      // heavy impact: a few big slow clouds hanging over the touchdown
-      for (let i = 0; i < Math.round(16 * (k - 0.5) * m); i++) ps.spawn(PK.PUFF, v.x + ps.rand(-22, 22), v.y - ps.rand(0, 8), v.vx * ps.rand(0.1, 0.4) + ps.rand(-50, 50), -ps.rand(40, 120), ps.rand(0.7, 1.2), ps.rand(5, 9), i % 3 ? 0 : 1, 140, 2);
-    }
-    this.trailBoost = 1;
+    emitLandingPowder(this.particles, this.course, v, k, sketchy);
   }
 
-  /** Short groove carved behind the board on the ground (local rider), fading out. */
-  drawTrail(ctx, local, dt, P) {
-    const tr = this.trail;
-    for (let i = 0; i < tr.n; i++) tr.age[i] += dt;
-    if (local.mode === RiderMode.GROUND || local.mode === RiderMode.FINISHED) {
-      if (tr.n === 0 || Math.hypot(local.x - tr.x[tr.n - 1], local.y - tr.y[tr.n - 1]) > 6) {
-        if (tr.n === tr.x.length) {
-          tr.x.copyWithin(0, 1);
-          tr.y.copyWithin(0, 1);
-          tr.age.copyWithin(0, 1);
-          tr.n--;
-        }
-        tr.x[tr.n] = local.x;
-        tr.y[tr.n] = local.y;
-        tr.age[tr.n] = 0;
-        tr.n++;
-      }
-    }
-    while (tr.n > 0 && tr.age[0] > 0.9) {
-      tr.x.copyWithin(0, 1);
-      tr.y.copyWithin(0, 1);
-      tr.age.copyWithin(0, 1);
-      tr.n--;
-    }
-    if (tr.n < 2) return;
-    this.trailBoost = Math.max(0, (this.trailBoost || 0) - dt * 1.2);
-    const col = mix(P.shade, P.sil, 0.15);
-    ctx.lineCap = 'round';
-    for (let i = 1; i < tr.n; i++) {
-      const a = (1 - tr.age[i] / 0.9) * (0.28 + 0.4 * this.trailBoost);
-      if (a <= 0.01) continue;
-      ctx.strokeStyle = rgba(col, a);
-      ctx.lineWidth = 1.6 + 1.6 * this.trailBoost;
-      ctx.beginPath();
-      ctx.moveTo(tr.x[i - 1], tr.y[i - 1] + 0.8);
-      ctx.lineTo(tr.x[i], tr.y[i] + 0.8);
-      ctx.stroke();
-    }
+  iceChip(x, y, vx, impact) {
+    const ps = this.particles;
+    ps.spawn(PK.SHARD, x + ps.rand(-4, 4), y - ps.rand(1, 3),
+      -vx * ps.rand(0.08, 0.22) + ps.rand(-25, 35), -ps.rand(36, 96) * (1 + impact),
+      ps.rand(0.24, 0.48), ps.rand(1.4, 2.9) * (1 + 0.44 * impact), 14, 420, 2.1);
   }
 
   /** Screen x ranges of hazards within ~1.2 s of travel ahead of the local rider (no allocation). */
   hazardsAhead(local, feats, cam) {
-    const H = this.hazards || (this.hazards = { n: 0, l: new Float32Array(32), r: new Float32Array(32) });
+    const H = this.hazards || (this.hazards = {
+      n: 0, l: new Float32Array(32), r: new Float32Array(32),
+      top: new Float32Array(32), bottom: new Float32Array(32),
+    });
     H.n = 0;
     const reach = local.x + Math.max(300, Math.abs(local.vx) * 1.2) + 60;
     for (const f of feats) {
       if (H.n >= 32) break;
       let x0;
       let x1;
-      if (f.type === 'chasm' || f.type === 'ramp') {
-        x0 = f.type === 'ramp' ? (f.lipX ?? f.x1 ?? f.x) - 30 : f.x0 - 20;
-        x1 = f.type === 'ramp' ? (f.lipX ?? f.x1 ?? f.x) + 20 : f.x0 + 40; // the near lip
+      const ramp = f.type === 'ramp' ? rampLayout(f) : null;
+      if (ramp) {
+        x0 = ramp.lip - 30;
+        x1 = ramp.flagX + TAKEOFF_FLAG.width;
+      } else if (f.type === 'chasm') {
+        x0 = f.x0 - 20;
+        x1 = f.x0 + 40;
       } else if (HAZARDS.has(f.type) && !this.consumed.has(f.id)) {
         const w = f.w || (f.size || 20) * 2.5;
         x0 = f.x - w / 2;
@@ -1065,6 +1127,12 @@ export class Renderer {
       if (x1 < local.x - 20 || x0 > reach) continue;
       H.l[H.n] = cam.sx(x0);
       H.r[H.n] = cam.sx(x1);
+      const y = f.type === 'chasm' ? (f.y0 ?? this.course.heightAt(f.x0 - 0.5))
+        : this.course.heightAt(ramp?.lip ?? f.x);
+      const top = y - (f.h ?? f.size ?? 14);
+      const flagTop = ramp ? this.course.heightAt(ramp.flagX) - TAKEOFF_FLAG.height - 2 : top;
+      H.top[H.n] = cam.sy(Math.min(top, flagTop)) - 9;
+      H.bottom[H.n] = cam.sy(y) + 18;
       H.n++;
     }
     return H;
@@ -1077,10 +1145,11 @@ export class Renderer {
   }
 
   /** Coins pulled in by the magnet: ease towards the rider's body, then pop. */
-  drawFlyers(ctx, local, dt) {
+  drawFlyers(ctx, local, dt, batch) {
     const ps = this.particles;
     const tx = local.x;
     const ty = local.y - BODY_CENTER;
+    if (batch) batch.space(0, 0);
     for (let i = this.flyers.length - 1; i >= 0; i--) {
       const c = this.flyers[i];
       c.age += dt;
@@ -1095,6 +1164,13 @@ export class Renderer {
         continue;
       }
       const r = 7 * (1 - 0.35 * u);
+      if (batch) {
+        batch.oval(x, y, r * 2, r * 2, [255, 196, 92], 0.33, 0);
+        batch.oval(x, y, r, r, [177, 113, 45]);
+        batch.oval(x - 0.55, y - 0.55, r - 1, r - 1, [255, 204, 108]);
+        batch.poly([255, 244, 209], 1, x - r * 0.35, y + r * 0.3, x, y - r * 0.45, x + r * 0.35, y + r * 0.3);
+        continue;
+      }
       ctx.fillStyle = '#c98a1b';
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -1116,47 +1192,72 @@ export class Renderer {
     }
   }
 
+  grindSpark(v, contact, catchOnLine = false) {
+    const ps = this.particles;
+    const tangent = Math.cos(contact.angle);
+    const slope = Math.sin(contact.angle);
+    const roof = contact.kind === GrindKind.ROOF;
+    const trail = -Math.abs(v.vx) * ps.rand(0.13, 0.39) - ps.rand(14, catchOnLine ? 110 : 62);
+    const lift = ps.rand(18, catchOnLine ? 150 : roof ? 94 : 69);
+    ps.spawn(PK.SPARK, v.x, contact.y - 0.6, trail * tangent + lift * slope, trail * slope - lift * tangent,
+      ps.rand(0.12, roof ? 0.27 : 0.21), catchOnLine ? 1.45 : roof ? 1.15 : 0.95, roof ? 4 : 5, 790, 1);
+  }
+
   /** Spray behind boards, boost sparkles, grind sparks, embers, hover feathers. */
   emitContinuous(frame, dt, P, feats) {
     const ps = this.particles;
     const em = this.emit;
+    this.carveSpray.beginFrame();
     const riders = frame.others ? [...frame.others, frame.local] : [frame.local];
     for (const v of riders) {
       const sp = Math.hypot(v.vx, v.vy);
-      const ca = Math.cos(v.angle);
-      const sa = Math.sin(v.angle);
       const local = v.isLocal || v === frame.local;
       if (!local) {
         // ghosts off screen emit nothing
         const gx = this.camera.sx(v.x);
         if (gx < -100 || gx > this.width + 100) continue;
       }
-      if (v.mode === RiderMode.GROUND && sp > 60) {
-        // right after a landing the board skids: a much denser spray, flung higher (the landing slide)
+      const onSnow = v.mode === RiderMode.GROUND;
+      const grinding = v.mode === RiderMode.GRIND;
+      const contact = grindContact(this.course, feats, v);
+      const ice = !contact && (onSnow || grinding) && onGroundIce(this.course, feats, v.x);
+      const ground = (onSnow || ice) && sp > 60 && !v.hover ? this.course.heightAt(v.x) : null;
+      if (ground !== null && Math.abs(v.y - ground) <= 4) {
+        // The short trail continues behind the initial landing sheet.
         const vis = this.riders.vis.get(v.id);
         const skid = vis && vis.landAge < 0.55 ? Math.min(1, vis.landK * 1.4) * (1 - vis.landAge / 0.55) : 0;
-        const rate = clamp(sp / 900, 0, 1.6) * (local ? 110 * (1 + 0.6 * (v.boostLevel || 0)) : 22) * (1 + 4 * skid);
-        em.spray += rate * dt;
-        const tx = v.x - ca * 13;
-        const ty = v.y - sa * 13;
-        while (em.spray >= 1) {
-          em.spray -= 1;
-          ps.spawn(PK.PUFF, tx + ps.rand(-3, 3), ty - ps.rand(0, 3), -v.vx * ps.rand(0.05, 0.25) + ps.rand(-30, 30), -ps.rand(40, 140) * clamp(sp / 700, 0.4, 1.5) * (1 + 0.8 * skid), ps.rand(0.3, 0.7) * (1 + 0.5 * skid), ps.rand(1.1, 2.8) * (0.8 + sp / 1600) * (1 + 0.4 * skid), 0, 240, 3.2);
+        if (ice) {
+          const rate = clamp(sp / 900, 0, 1.6) * (local ? 110 * (1 + 0.6 * (v.boostLevel || 0)) : 22) * (1 + 4 * skid);
+          em.spray += rate * dt * 0.46;
+          const tailX = v.x - Math.cos(v.angle) * 13;
+          const tailY = this.course.heightAt(tailX);
+          const rear = Math.abs(tailY - (v.y - Math.sin(v.angle) * 13)) <= 8;
+          while (em.spray >= 1) {
+            em.spray -= 1;
+            this.iceChip(rear ? tailX : v.x, rear ? tailY : ground, v.vx, skid);
+          }
+        } else {
+          this.carveSpray.emit(ps, this.course, feats, v, sp, ground, skid, local, P.wind, dt);
         }
       }
       if (v.mode === RiderMode.CRASHED && sp > 40) {
-        // sliding tumble: a continuous plume of snow thrown up behind the body
-        em.spray += clamp(sp / 600, 0.3, 1.6) * (local ? 70 : 20) * dt;
-        while (em.spray >= 1) {
-          em.spray -= 1;
-          ps.spawn(PK.PUFF, v.x + ps.rand(-10, 6), v.y - ps.rand(0, 10), -v.vx * ps.rand(0.05, 0.3) + ps.rand(-40, 40), -ps.rand(60, 200), ps.rand(0.4, 0.9), ps.rand(2, 5), ps.rng.next() < 0.3 ? 1 : 0, 300, 2.6);
+        const surface = this.course.heightAt(v.x);
+        if (Math.abs(surface - v.y) <= 4) {
+          const vis = this.riders.vis.get(v.id);
+          const intensity = 1 - 0.64 * (vis?.getUp ?? 0);
+          em.spray += clamp(sp / 600, 0.3, 1.6) * (local ? 70 : 20) * intensity * dt;
+          while (em.spray >= 1) {
+            em.spray -= 1;
+            ps.spawn(PK.PUFF, v.x + ps.rand(-10, 6), surface - ps.rand(0, 5), -v.vx * ps.rand(0.05, 0.3) + ps.rand(-40, 40),
+              -ps.rand(55, 165) * intensity, ps.rand(0.4, 0.9), ps.rand(2, 5), ps.rng.next() < 0.3 ? 1 : 0, 300, 2.6);
+          }
         }
       }
-      if (v.mode === RiderMode.GRIND && sp > 40) {
-        em.sparkle += 50 * dt;
+      if (contact && sp > 40) {
+        em.sparkle += (local ? 44 : 18) * dt;
         while (em.sparkle >= 1) {
           em.sparkle -= 1;
-          ps.spawn(PK.SPARK, v.x + ps.rand(-6, 6), v.y, -v.vx * 0.25 + ps.rand(-90, 40), ps.rand(-180, -30), ps.rand(0.18, 0.4), 1.3, 3, 900, 1);
+          this.grindSpark(v, contact);
         }
       }
       if (local && v.boostLevel) {
@@ -1181,7 +1282,8 @@ export class Renderer {
       while (em.ember >= 1) {
         em.ember -= 1;
         const y = this.course.heightAt(f.x);
-        ps.spawn(PK.EMBER, f.x + ps.rand(-6, 6), y - ps.rand(10, 26), ps.rand(-15, 15), ps.rand(-80, -30), ps.rand(0.6, 1.4), ps.rand(1.4, 2.4), 3, -20, 0.6);
+        ps.spawn(PK.EMBER, f.x + ps.rand(-6, 6), y - ps.rand(10, 26), ps.rand(-15, 15) - P.wind * 57,
+          ps.rand(-80, -30), ps.rand(0.6, 1.4), ps.rand(1.4, 2.4), 3, -20, 0.6);
       }
     }
     this.prevLocal = frame.local;

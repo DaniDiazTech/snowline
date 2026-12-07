@@ -122,19 +122,18 @@ export class Sky {
 
   /** Sun and moon: flat discs with a big faint halo. */
   drawBodies(ctx, atm, L) {
-    const R = (atm._sunR ?? 0.06) * L.h;
-    const sunUp = atm.sunPos.y < 0.95;
-    if (sunUp) this.drawDisc(ctx, atm.sunPos.x * L.w, atm.sunPos.y * L.h, R, atm.sun, atm.glow, 1 - atm.night * 0.5, L, false);
-    if (atm.moonPos.y < 0.95 && atm.night > 0.2) {
-      const a = smoothstep(0.2, 0.7, atm.night);
-      this.drawDisc(ctx, atm.moonPos.x * L.w, atm.moonPos.y * L.h, L.h * 0.05, atm._moon, atm.glow, a, L, true);
+    if (atm._sunAlpha > 0) {
+      this.drawDisc(ctx, atm.sunPos.x * L.w, atm.sunPos.y * L.h, atm._sunR * L.h, atm.sun, atm.glow, atm._sunAlpha, false);
+    }
+    if (atm._moonAlpha > 0) {
+      this.drawDisc(ctx, atm.moonPos.x * L.w, atm.moonPos.y * L.h, L.h * 0.05, atm._moon, atm._moonGlow, atm._moonAlpha, true);
     }
   }
 
-  drawDisc(ctx, x, y, r, color, glow, alpha, L, moon) {
+  drawDisc(ctx, x, y, r, color, glow, alpha, moon) {
     const storm = this.stormDim ?? 1;
     const g0 = hex(glow);
-    // Large faint halo + a tighter warm one.
+    // A wide halo and a tighter glow around the disc.
     const big = r * (moon ? 7 : 9);
     let g = ctx.createRadialGradient(x, y, r * 0.8, x, y, big);
     g.addColorStop(0, rgba(g0, 0.42 * alpha * storm));
@@ -155,7 +154,7 @@ export class Sky {
     ctx.fill();
     if (moon) {
       // a couple of soft maria so it reads as the moon
-      ctx.globalAlpha = alpha * 0.045;
+      ctx.globalAlpha = alpha * storm * storm * 0.045;
       ctx.fillStyle = '#5a6488';
       ctx.beginPath();
       ctx.arc(x - r * 0.3, y - r * 0.2, r * 0.32, 0, Math.PI * 2);

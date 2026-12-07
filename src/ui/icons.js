@@ -36,7 +36,6 @@ export const ICONS = {
   gear: s('<circle cx="12" cy="12" r="3"/><path d="M12 2.8 V5.2 M12 18.8 V21.2 M2.8 12 H5.2 M18.8 12 H21.2 M5.5 5.5 L7.2 7.2 M16.8 16.8 L18.5 18.5 M5.5 18.5 L7.2 16.8 M16.8 7.2 L18.5 5.5"/><circle cx="12" cy="12" r="6.6"/>'),
   expand: s('<path d="M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15"/>'),
   shrink: s('<path d="M9 4 V9 H4 M20 9 H15 V4 M15 20 V15 H20 M4 15 H9 V20"/>'),
-  rotate: s('<rect x="7.5" y="3" width="9" height="16" rx="2"/><path d="M3.5 13.5 A8.5 8.5 0 0 0 10 21" /><path d="M7.6 20.6 L10 21 L9.4 18.6"/>'),
   tap: s('<circle cx="12" cy="9" r="3.2"/><path d="M12 3 V3.4 M6.4 5.6 L6.7 5.9 M17.6 5.6 L17.3 5.9"/><path d="M12 12.5 V20.5"/><path d="M8.5 17 L12 20.5 L15.5 17"/>'),
   hold: s('<path d="M7 14.5 A5.5 5.5 0 1 0 12 6.5"/><path d="M12 3.8 L12 9.2 L9.6 6.5 Z" fill="currentColor"/>'),
   bolt: s('<path d="M13.5 3 L5.5 13.5 H11.5 L10.5 21 L18.5 10.5 H12.5 Z"/>'),
@@ -44,14 +43,16 @@ export const ICONS = {
   bot: s('<rect x="5" y="8" width="14" height="10.5" rx="3.5"/><path d="M12 8 V5"/><circle cx="12" cy="4" r="1"/><path d="M9.5 13 V13.2 M14.5 13 V13.2" stroke-width="2.2"/>'),
 };
 
-/** Alto-style rider on a board; the scarf colour comes from the CSS variable --scarf. */
+/** Rider silhouette with the same coat panels and tinted goggles as the race artwork. */
 export const RIDER_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 40">
-  <g class="rider__body" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M5 34.2 Q21 32.4 38 29.8" stroke-width="2.1"/>
-    <path d="M14.8 32.6 L18.2 26.4 L16.4 21.8 M26.2 31.2 L24.6 25.4 L20 21.8" stroke-width="2.4"/>
-    <path d="M18 22.2 L21.6 15.2" stroke-width="3.6"/>
-    <path d="M21 16.6 L26.2 19.4 M20.2 17.2 L16 20.2" stroke-width="1.7"/>
-  </g>
-  <circle cx="23.2" cy="11.4" r="3.2" fill="currentColor"/>
-  <path class="rider__scarf" fill="var(--scarf, #e8553d)" d="M22.4 14.3 C18 13.1 13.6 15 9.4 13.2 C7.4 12.4 5.3 12.9 3.4 14.2 C5.8 10.9 9.6 10.4 13 11.3 C16.4 12.2 19.2 11.6 22.6 12.6 Z"/>
+  <path fill="#32283d" d="M4 33.1 Q20 33 37 28.7 L41 26.6 Q40.7 30.6 36.5 31.5 Q18 36.9 7 36 Q4.7 35.5 4 33.1Z"/>
+  <path fill="#f1c197" d="M7 34.8 Q20 35 36.7 30 L40 28.2 Q38.8 30.4 36.5 31.2 Q18 36.1 8 35.5Z"/>
+  <path fill="#42344c" d="M17 21.7 L24.2 21.5 L29.7 25.4 L28.1 30.9 L24.8 31.5 L25.2 27 L21.4 25.9 L18.1 30.2 L15.2 31.9 L12.8 30.3 L16.3 26.7Z"/>
+  <path fill="#201e31" d="M12.5 29.7 L16 30.2 L17.8 32 L11.4 33.2 L10.7 31.6Z M25.3 28.7 L28.8 29 L30.9 30.5 L24.5 32.1 L23.7 30.5Z"/>
+  <path fill="#663e53" d="M17.1 17 L21 12.7 L26.4 14.1 L29.8 19.7 L28.2 21.3 L23.7 17.9 L23.3 23.3 L16.4 22.6 L16.2 19.5 L12.9 21.5 L11.7 19.6Z"/>
+  <path fill="#a76463" d="M17.1 17 L21 12.7 L23.7 14.3 L21.4 18.8 L16.4 22.6 L16.2 19.5 L12.9 21.5 L11.7 19.6Z"/>
+  <path fill="#dd9e7e" d="M22.2 10.1 L28.2 10.7 L28.7 13 L27.3 14.4 L24.2 14.5 L21.8 12.7Z"/>
+  <path fill="#37283f" d="M21.7 11.3 Q20.5 7.5 24 6.7 Q27.9 5.1 29.1 9.7 L28 11Z"/>
+  <path fill="#82adb9" d="M23.6 9.9 L29 9.5 L29.5 11.3 L25.6 12Z"/>
+  <path class="rider__scarf" fill="var(--scarf, #e8553d)" d="M25.8 13.6 Q25.4 15.5 23.1 15.6 C17.6 13.1 15.6 17.2 10.3 15.1 Q7.6 13.8 2.5 16.2 L4.6 13.7 L1 13.9 Q6.7 10.1 11.8 12.2 C17 13.8 18.1 10.9 23.8 13Z"/>
 </svg>`;

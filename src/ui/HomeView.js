@@ -22,8 +22,8 @@ export class HomeView {
       'div',
       { class: 'brand reveal', style: { '--d': '0ms' } },
       icon(ICONS.emblem, 'brand__emblem'),
-      h('h1', { class: 'wordmark', 'aria-label': 'Snowline' }, ...[...'SNOWLINE'].map((c) => h('span', { 'aria-hidden': 'true' }, c))),
-      h('p', { class: 'brand__tagline' }, 'a downhill race with friends')
+      h('h1', { class: 'wordmark' }, 'Snowline'),
+      h('p', { class: 'brand__tagline' }, 'Downhill races with friends')
     );
 
     // --- name + preview ---
@@ -72,7 +72,11 @@ export class HomeView {
         onclick: () => this._pickColor(i, true),
       })
     );
-    const swatchGroup = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Scarf colour', onkeydown: (e) => this._swatchKeys(e) }, this.swatches);
+    this.scarfName = h('span', { class: 'home__scarf-name' });
+    const scarf = h('div', { class: 'home__scarf' },
+      h('div', { class: 'home__scarf-label' }, h('span', { id: 'home-scarf', class: 'field__label' }, 'Scarf'), this.scarfName),
+      h('div', { class: 'swatches', role: 'radiogroup', 'aria-labelledby': 'home-scarf', onkeydown: (e) => this._swatchKeys(e) }, this.swatches)
+    );
 
     // --- actions ---
     this.createBtn = h('button', { class: 'btn btn--primary btn--block', type: 'button', 'data-testid': 'create-room', onclick: () => this._create() }, h('span', { class: 'btn__label' }, 'Create room'));
@@ -121,7 +125,7 @@ export class HomeView {
     );
     this.rejoinEl = h('div', { class: 'rejoin', hidden: true }, h('p', { class: 'rejoin__head' }, h('span', { class: 'eyebrow' }, 'Welcome back'), this.rejoinCode), this.rejoinBtn);
 
-    this.card = h('form', { class: 'glass home__card reveal', style: { '--d': '120ms' }, novalidate: true, onsubmit: (e) => e.preventDefault(), 'aria-label': 'Play' }, this.rejoinEl, nameField, swatchGroup, this.createBtn, this.divider, joinRow, secondary);
+    this.card = h('form', { class: 'menu-panel home__card reveal', style: { '--d': '120ms' }, novalidate: true, onsubmit: (e) => e.preventDefault(), 'aria-label': 'Play' }, this.rejoinEl, nameField, scarf, this.createBtn, this.divider, joinRow, secondary);
 
     const howto = h(
       'p',
@@ -233,6 +237,7 @@ export class HomeView {
       s.tabIndex = j === idx ? 0 : -1;
     });
     this.preview.style.setProperty('--scarf', PLAYER_COLORS[idx]);
+    this.scarfName.textContent = COLOR_NAMES[idx];
     if (emit) {
       replay(this.preview, 'is-flutter');
       this.handlers.onProfileChange?.(this._profile());
@@ -240,7 +245,8 @@ export class HomeView {
   }
 
   _swatchKeys(e) {
-    const cols = 6;
+    const grid = e.currentTarget;
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
     const delta = { ArrowRight: 1, ArrowDown: cols, ArrowLeft: -1, ArrowUp: -cols }[e.key];
     if (!delta) return;
     e.preventDefault();

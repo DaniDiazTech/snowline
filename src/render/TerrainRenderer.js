@@ -16,6 +16,7 @@ import { hex, mix, rgba, scale } from './color.js';
 import { makeCanvas } from './canvas.js';
 import { FeatureType } from '../contracts.js';
 import { hash01 } from './DayCycle.js';
+import { visitCliffFaces } from './CliffFaces.js';
 
 const MAX_SAMPLES = 2048;
 
@@ -237,9 +238,7 @@ export class TerrainRenderer {
     const shade = hex(atm.snowShade);
     const haze = hex(atm.skyBottom);
     const ridge = hex(atm.ridges[4]);
-    const rockLit = mix(sil, ridge, 0.5);
     const rockMid = mix(sil, ridge, 0.26);
-    const rockBand = mix(rockMid, rockLit, 0.45);
     const deep = scale(sil, 0.55);
     const snow = hex(atm.snow);
     for (const c of this.chasms) {
@@ -322,41 +321,34 @@ export class TerrainRenderer {
         ctx.stroke();
       }
 
-      // 3. cliff walls with strata: alternating rock bands, jagged edges
-      const face = (x, y, dir, wFrac, colA, colB, layer, converge) => {
-        let yy = y;
-        let ww = gw * wFrac;
-        let prevW = ww * 0.6;
-        let i = 0;
-        while (yy < bottom) {
-          const seg = (18 + hash01(seed + layer, i) * 26) * k;
-          const wNow = ww * (0.6 + 0.5 * hash01(seed + layer * 7, i));
-          ctx.fillStyle = rgba(i % 2 ? colA : colB);
+      // 3. Broken columns of slate share the PlayCanvas wall profile.
+      const face = (x, y, dir, shade, faceSeed) => {
+        const offset = dir * k;
+        visitCliffFaces(wWorld, (bottom - y) / k, faceSeed, (d0, e0, c0, d1, e1, c1, turn) => {
+          const top = y + d0 * k;
+          const base = y + d1 * k;
+          ctx.fillStyle = rgba(mix(deep, shade, 0.45 - turn * 0.20));
           ctx.beginPath();
-          ctx.moveTo(x, yy - 0.5);
-          ctx.lineTo(x + dir * prevW, yy - 0.5);
-          ctx.lineTo(x + dir * wNow, yy + seg * 0.45);
-          ctx.lineTo(x + dir * wNow * (0.78 + 0.18 * hash01(seed, i + 50)), yy + seg + 0.5);
-          ctx.lineTo(x, yy + seg + 0.5);
+          ctx.moveTo(x, top);
+          ctx.lineTo(x + e0 * offset, top);
+          ctx.lineTo(x + e1 * offset, base);
+          ctx.lineTo(x, base);
           ctx.closePath();
           ctx.fill();
-          prevW = wNow * (0.78 + 0.18 * hash01(seed, i + 50));
-          yy += seg;
-          ww *= converge;
-          i++;
-        }
+          ctx.fillStyle = rgba(mix(shade, haze, 0.06 + turn * 0.16));
+          ctx.beginPath();
+          ctx.moveTo(x, top);
+          ctx.lineTo(x + c0 * offset, top);
+          ctx.lineTo(x + c1 * offset, base);
+          ctx.lineTo(x, base);
+          ctx.closePath();
+          ctx.fill();
+        });
       };
-      if (narrow) {
-        // a crack: walls lean in and nearly meet a little way down
-        face(xa, ya, 1, 0.46, rockMid, rockBand, 1, 1.03);
-        face(xb, yb, -1, 0.46, mix(rockMid, deep, 0.35), rockMid, 2, 1.03);
-      } else {
-        face(xa, ya, 1, wide ? 0.16 : 0.26, rockMid, rockBand, 1, 0.98);
-        face(xb, yb, -1, wide ? 0.13 : 0.2, mix(rockMid, deep, 0.35), rockMid, 2, 0.98);
-        face(xa, ya, 1, wide ? 0.07 : 0.12, rockLit, mix(rockLit, rockMid, 0.5), 3, 0.97);
-        face(xb, yb, -1, wide ? 0.05 : 0.08, rockMid, rockBand, 4, 0.97);
-      }
-      if (wide || !narrow) {
+      const faceSeed = course.seed ^ c.id;
+      face(xa, ya, 1, rockMid, faceSeed);
+      face(xb, yb, -1, mix(rockMid, deep, 0.22), faceSeed + 91);
+      if (!narrow) {
         // mist pooling at the bottom
         const my = yTop + (wide ? 220 : 280) * k;
         const mg = ctx.createLinearGradient(0, my, 0, my + 260 * k);

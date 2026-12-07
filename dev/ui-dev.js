@@ -137,19 +137,20 @@ export function makeFame(n) {
 }
 
 export function hudFrame(t = 0, total = 8) {
+  const self = Math.min(2, total - 1);
   const racers = Array.from({ length: total }, (_, i) => ({
     id: `p${i}`,
     name: NAMES[i],
     color: PLAYER_COLORS[(i * 5 + 4) % PLAYER_COLORS.length],
     progress: Math.min(1, 0.18 + i * 0.045 + t * 0.00002 * (1 + i * 0.05)),
-    isLocal: i === 2,
+    isLocal: i === self,
     finished: false,
   }));
   return {
     timeMs: 52340 + t,
     speedMps: 17.6 + Math.sin(t / 900) * 2,
-    progress: racers[2].progress,
-    position: 3,
+    progress: racers[self].progress,
+    position: self + 1,
     total,
     scarf: 0.64,
     boostT: 2.4,
@@ -262,8 +263,10 @@ switch (screen) {
     break;
   case 'hud':
   case 'finished': {
+    const racePlayers = Math.max(1, Math.min(12, Math.trunc(Number(param('players', 8))) || 8));
     ui.show('race');
-    ui.updateHud(hudFrame(0));
+    ui.updateHud(hudFrame(0, racePlayers));
+    if (q.has('conn')) ui.setConnection(param('conn', 'online'), true);
     if (screen === 'finished') {
       ui.updateHud({ ...hudFrame(0), combo: { points: 0, mult: 1, tricks: [] } });
       ui.setFinished(2, 94523);
@@ -272,10 +275,14 @@ switch (screen) {
       setTimeout(() => ui.trickToast('Grind', 20), 250);
       ui.announce(param('announce', 'Valentina finished 1st!'), 'good');
     }
+    if (screen === 'hud' && q.has('banked')) {
+      ui.comboBanked(80, 2, 2);
+      ui.updateHud({ ...hudFrame(40, racePlayers), combo: { points: 40, mult: 2, tricks: ['Backflip', 'Grind'] } });
+    }
     if (q.has('live')) {
       const t0 = performance.now();
       const tick = () => {
-        ui.updateHud(hudFrame(performance.now() - t0));
+        ui.updateHud(hudFrame(performance.now() - t0, racePlayers));
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);

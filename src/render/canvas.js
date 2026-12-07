@@ -1,4 +1,19 @@
 /** Offscreen canvas helpers shared by the render layers. */
+import { rgba } from './color.js';
+
+/** Fill a convex artwork path with the same point order as the sprite batch. */
+export function fillPolygon(ctx, color, alpha, ...points) {
+  tracePolygon(ctx, points);
+  ctx.fillStyle = rgba(color, alpha);
+  ctx.fill();
+}
+
+export function tracePolygon(ctx, points) {
+  ctx.beginPath();
+  ctx.moveTo(points[0], points[1]);
+  for (let i = 2; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+  ctx.closePath();
+}
 
 /** A 2D canvas that never touches the page (OffscreenCanvas when available). */
 export function makeCanvas(width, height) {

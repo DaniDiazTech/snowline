@@ -7,8 +7,14 @@
  * Chasms are part of the terrain renderer.
  */
 import { FeatureType, GrindKind, PickupKind } from '../contracts.js';
+import { smoothstep } from '../math/utils.js';
 import { hash01 } from './DayCycle.js';
 import { mix, rgba } from './color.js';
+import { fillPolygon } from './canvas.js';
+import { drawIceSurface } from './IceArtwork.js';
+import { drawRamp } from './RampArtwork.js';
+import { drawGrindRoof } from './RoofArtwork.js';
+import { drawCampfire } from './Campfire.js';
 
 const TAU = Math.PI * 2;
 
@@ -35,15 +41,15 @@ export class FeatureRenderer {
         if (!consumed.has(f.id)) spikes(ctx, f, P, course);
         break;
       case FeatureType.RAMP:
-        ramp(ctx, f, P, course);
+        drawRamp((...path) => fillPolygon(ctx, ...path), f, P, course);
         break;
       case FeatureType.GRIND:
         if (f.kind === GrindKind.BUNTING) bunting(ctx, f, P, course);
-        else if (f.kind === GrindKind.ROOF) roof(ctx, f, P, course);
+        else if (f.kind === GrindKind.ROOF) drawGrindRoof((...path) => fillPolygon(ctx, ...path), f, P, course);
         else ice(ctx, f, P, course);
         break;
       case FeatureType.CAMPFIRE:
-        campfire(ctx, f, P, course, consumed.has(f.id));
+        drawCampfire((...path) => fillPolygon(ctx, ...path), P.glow, f, P, course, consumed.has(f.id));
         break;
       default:
         break;
@@ -116,123 +122,19 @@ function buildRock(v) {
   return { body, lit, cap };
 }
 
-function ramp(ctx, f, P, course) {
-  // A BUILT kicker: packed-snow body with scoop shading, groove lines on the run-up, painted
-  // chevrons in the accent colour, a wooden lip with a front board and support stakes, flags.
-  const lip = f.lipX ?? f.x1 ?? f.x;
-  const x0 = f.x0 ?? lip - 160;
-  const hLip = course.heightAt(lip);
-  const size = Math.max(8, f.size || 20);
-  // base line under the kicker: from where the run-up starts to `size` below the lip
-  const by0 = course.heightAt(x0);
-  const by1 = hLip + size;
-  const baseY = (x) => by0 + ((by1 - by0) * (x - x0)) / (lip - x0 || 1);
-  const step = Math.max(2, (lip - x0) / 40);
-  // 1. body: shaded wedge between the surface and the base, darker towards the lip (the scoop)
-  const g = ctx.createLinearGradient(x0, 0, lip, 0);
-  g.addColorStop(0, rgba(P.shade, 0));
-  g.addColorStop(0.5, rgba(P.shade, 0.32));
-  g.addColorStop(1, rgba(mix(P.shade, P.shadeDeep, 0.6), 0.7));
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(x0, course.heightAt(x0) + 1);
-  for (let x = x0; x <= lip; x += step) ctx.lineTo(x, course.heightAt(x) + 1.5);
-  ctx.lineTo(lip, hLip + 1.5);
-  ctx.lineTo(lip, by1);
-  for (let x = lip; x >= x0; x -= step) ctx.lineTo(x, Math.max(baseY(x), course.heightAt(x) + 1.5));
-  ctx.closePath();
-  ctx.fill();
-  // 2. packed-snow highlight + groove lines following the curl
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = rgba(mix(P.snow, [255, 255, 255], 0.6), 0.95);
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  for (let x = x0; x <= lip; x += step) {
-    const y = course.heightAt(x) + 1.2;
-    if (x === x0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-  ctx.strokeStyle = rgba(P.shade, 0.45);
-  ctx.lineWidth = 1;
-  for (const off of [5, 10]) {
-    ctx.beginPath();
-    for (let x = x0 + (lip - x0) * 0.15; x <= lip - 3; x += step) {
-      const y = course.heightAt(x) + off * Math.min(1, size / 30);
-      if (x <= x0 + (lip - x0) * 0.15 + 0.01) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  // 3. painted chevrons on the face (accent colour), pointing up the ramp
-  const acc = mix(P.festive[0], P.accent, 0.35);
-  ctx.fillStyle = rgba(acc, 0.85);
-  for (let k = 0; k < 3; k++) {
-    const cx = lip - 16 - k * Math.max(12, (lip - x0) * 0.09);
-    const cy = course.heightAt(cx);
-    const ang = Math.atan2(course.heightAt(cx + 2) - course.heightAt(cx - 2), 4);
-    const d = Math.min(9, size * 0.28);
-    ctx.save();
-    ctx.translate(cx, cy + 3 + d * 0.6);
-    ctx.rotate(ang);
-    ctx.beginPath();
-    ctx.moveTo(-3, -d * 0.5);
-    ctx.lineTo(1.5, 0);
-    ctx.lineTo(-3, d * 0.5);
-    ctx.lineTo(-0.5, d * 0.5);
-    ctx.lineTo(4, 0);
-    ctx.lineTo(-0.5, -d * 0.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-  // 4. wooden lip: plank along the last stretch, a front board and support stakes on the far side
-  const wood = mix([150, 100, 60], P.sil, 0.3 + 0.4 * P.night);
-  const woodDark = mix(wood, P.sil, 0.4);
-  ctx.strokeStyle = rgba(wood);
-  ctx.lineWidth = 3.6;
-  ctx.beginPath();
-  for (let x = lip - 30; x <= lip; x += 2) {
-    const y = course.heightAt(x) + 1;
-    if (x <= lip - 30 + 0.01) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.stroke();
-  const front = Math.min(size * 0.8, 50);
-  ctx.fillStyle = rgba(woodDark);
-  ctx.fillRect(lip - 1.5, hLip - 0.5, 3.5, front);
-  ctx.fillStyle = rgba(wood);
-  for (const [dx, lean] of [
-    [3, 0.25],
-    [10, 0.45],
-  ]) {
-    ctx.save();
-    ctx.translate(lip + dx * 0.4, hLip + 2);
-    ctx.rotate(-lean);
-    ctx.fillRect(-1.2, 0, 2.4, front * 0.95);
-    ctx.restore();
-  }
-  // 5. flags at the run-up start and beside the lip
-  for (const [x, col, h] of [
-    [lip - 8, 0, 38],
-    [x0 + 6, 1, 30],
-  ]) {
-    const gy = course.heightAt(x);
-    ctx.fillStyle = rgba(P.sil);
-    ctx.fillRect(x - 1, gy - h, 2, h + 3);
-    ctx.fillStyle = rgba(P.festive[col]);
-    const w = Math.sin(P.t * 8 + x) * 2;
-    ctx.beginPath();
-    ctx.moveTo(x + 1, gy - h);
-    ctx.lineTo(x + 16, gy - h + 5 + w);
-    ctx.lineTo(x + 1, gy - h + 10);
-    ctx.closePath();
-    ctx.fill();
-  }
+export function buntingWake(P, x) {
+  const dx = (P.riderX ?? -1e9) - x;
+  if (dx <= -20 || dx >= 240) return 0;
+  return smoothstep(-20, 18, dx) * (1 - smoothstep(148, 240, dx)) *
+    Math.exp(-Math.max(0, dx) / 92) * Math.min(1, (P.riderV ?? 0) / 640);
+}
+
+export function buntingWave(P, i, seed, wake) {
+  const phase = i * 0.93 + seed;
+  return Math.sin(P.t * 6.2 + phase) * (3 + P.wind) + (6 + 4.5 * Math.sin(P.t * 10.4 + phase)) * wake;
 }
 
 function bunting(ctx, f, P, course) {
-  const t = P.t;
   const x0 = f.x0;
   const x1 = f.x1;
   // poles
@@ -265,72 +167,15 @@ function bunting(ctx, f, P, course) {
     const ya = course.grindY(f, x - 6);
     const yb = course.grindY(f, x + 6);
     const col = P.festive[(i + (f.variant | 0)) % P.festive.length];
-    // the rider's wake: flags just passed whip forward and lift, then settle
-    const dx = (P.riderX ?? -1e9) - x;
-    const wake = dx > -10 && dx < 260 ? Math.exp(-Math.max(0, dx) / 90) * Math.min(1, (P.riderV || 0) / 600) : 0;
-    const fl = Math.sin(t * (6.5 + 10 * wake) + i * 0.9 + x0 * 0.01) * (2.5 + 2 * P.wind + 5 * wake) + wake * 7;
+    const wake = buntingWake(P, x);
+    const wave = buntingWave(P, i, f.id, wake);
     ctx.fillStyle = rgba(col);
     ctx.beginPath();
     ctx.moveTo(x - 6, ya + 1);
     ctx.lineTo(x + 6, yb + 1);
-    ctx.lineTo(x + fl, (ya + yb) / 2 + 15 - wake * 6 + Math.cos(t * 5 + i) * 1.2);
+    ctx.lineTo(x + wave, (ya + yb) / 2 + 15 - wake * 5);
     ctx.closePath();
     ctx.fill();
-  }
-}
-
-function roof(ctx, f, P, course) {
-  // a long chalet whose snowy roof line IS the grind line
-  const x0 = f.x0;
-  const x1 = f.x1;
-  const y0 = f.y0;
-  const y1 = f.y1;
-  const thick = 12;
-  const g0 = course.heightAt(x0 + 10);
-  const g1 = course.heightAt(x1 - 10);
-  ctx.fillStyle = rgba(P.sil);
-  // walls
-  ctx.beginPath();
-  ctx.moveTo(x0 + 12, y0 + thick);
-  ctx.lineTo(x1 - 12, y1 + thick);
-  ctx.lineTo(x1 - 12, g1 + 8);
-  ctx.lineTo(x0 + 12, g0 + 8);
-  ctx.closePath();
-  ctx.fill();
-  // roof slab (slight overhang)
-  ctx.beginPath();
-  ctx.moveTo(x0 - 4, y0 + 1);
-  ctx.lineTo(x1 + 4, y1 + 1);
-  ctx.lineTo(x1 + 10, y1 + thick + 3);
-  ctx.lineTo(x0 - 10, y0 + thick + 3);
-  ctx.closePath();
-  ctx.fill();
-  // snow on top (the grindable surface)
-  ctx.fillStyle = rgba(P.snow);
-  ctx.beginPath();
-  ctx.moveTo(x0 - 6, y0 - 4);
-  ctx.lineTo(x1 + 6, y1 - 4);
-  ctx.lineTo(x1 + 8, y1 + 2);
-  ctx.lineTo(x1 - 20, y1 + 3);
-  ctx.lineTo(x1 - 28, y1 + 7);
-  ctx.lineTo(x1 - 36, y1 + 3);
-  ctx.lineTo(x0 + 30, y0 + 3);
-  ctx.lineTo(x0 + 22, y0 + 8);
-  ctx.lineTo(x0 + 14, y0 + 3);
-  ctx.lineTo(x0 - 8, y0 + 2);
-  ctx.closePath();
-  ctx.fill();
-  // windows
-  const lit = P.lights;
-  const win = rgba(lit > 0.02 ? mix(mix(P.sil, P.haze, 0.25), P.accent, lit) : mix(P.sil, P.haze, 0.25));
-  ctx.fillStyle = win;
-  const n = Math.max(2, Math.floor((x1 - x0) / 70));
-  for (let i = 0; i < n; i++) {
-    const u = (i + 0.5) / n;
-    const x = x0 + 12 + (x1 - x0 - 24) * u;
-    const top = y0 + (y1 - y0) * ((x - x0) / (x1 - x0)) + thick + 14;
-    ctx.fillRect(x - 6, top, 12, 14);
-    if (lit > 0.02) P.glow(x, top + 7, 50, 0.45 * lit);
   }
 }
 
@@ -339,55 +184,13 @@ export function isGroundIce(f, course) {
   return f.kind === GrindKind.ICE && Math.abs(course.heightAt(f.x0) - f.y0) < 4 && Math.abs(course.heightAt(f.x1) - f.y1) < 4;
 }
 
-/** Glossy sheet of ice lying on the snow, following the surface. */
-function iceSheet(ctx, f, P, course) {
-  const x0 = f.x0;
-  const x1 = f.x1;
-  const iceCol = mix(P.snow, [130, 205, 238], 0.6);
-  const deep = mix(iceCol, P.shade, 0.5);
-  const step = 12;
-  const g = ctx.createLinearGradient(0, course.heightAt(x0), 0, course.heightAt(x0) + 14);
-  ctx.beginPath();
-  ctx.moveTo(x0 - 6, course.heightAt(x0 - 6) + 2);
-  for (let x = x0; x <= x1; x += step) ctx.lineTo(x, course.heightAt(x) - 1.2);
-  ctx.lineTo(x1 + 6, course.heightAt(x1 + 6) + 2);
-  for (let x = x1; x >= x0; x -= step) ctx.lineTo(x, course.heightAt(x) + 10 + 2 * Math.sin(x * 0.05));
-  ctx.closePath();
-  void g;
-  ctx.fillStyle = rgba(iceCol, 0.95);
-  ctx.fill();
-  // darker underside band
-  ctx.fillStyle = rgba(deep, 0.6);
-  ctx.beginPath();
-  for (let x = x0; x <= x1; x += step) ctx.lineTo(x, course.heightAt(x) + 6.5);
-  for (let x = x1; x >= x0; x -= step) ctx.lineTo(x, course.heightAt(x) + 10 + 2 * Math.sin(x * 0.05));
-  ctx.closePath();
-  ctx.fill();
-  // sheen streaks
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  for (let x = x0 + 20, i = 0; x < x1 - 20; x += 46 + 20 * hash01(f.id, i), i++) {
-    const y = course.heightAt(x);
-    ctx.moveTo(x, y + 4);
-    ctx.lineTo(x + 9, y + 0.5);
-  }
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  for (let x = x0; x <= x1; x += step) ctx.lineTo(x, course.heightAt(x) - 1);
-  ctx.stroke();
-  const u = (P.t * 0.3 + f.id * 0.17) % 1.5;
-  if (u < 1) {
-    const gx = x0 + (x1 - x0) * u;
-    sparkle(ctx, gx, course.heightAt(gx) - 1, 7, 0.9);
-  }
+export function onGroundIce(course, features, x) {
+  return features.some((f) => f.type === FeatureType.GRIND && f.x0 <= x && x < f.x1 && isGroundIce(f, course));
 }
 
 function ice(ctx, f, P, course) {
   if (isGroundIce(f, course)) {
-    iceSheet(ctx, f, P, course);
+    drawIceSurface((...path) => fillPolygon(ctx, ...path), f, P, course);
     return;
   }
   const x0 = f.x0;
@@ -441,55 +244,6 @@ function ice(ctx, f, P, course) {
     const gx = x0 + (x1 - x0) * u;
     const gy = course.grindY(f, gx);
     sparkle(ctx, gx, gy + 2, 6, 0.8);
-  }
-}
-
-function campfire(ctx, f, P, course, out) {
-  const x = f.x;
-  const y = course.heightAt(x);
-  const r = f.size || 18;
-  const t = P.t;
-  // stones
-  ctx.fillStyle = rgba(P.rockDark);
-  for (let i = -2; i <= 2; i++) {
-    ctx.beginPath();
-    ctx.ellipse(x + i * r * 0.45, y + 1, r * 0.26, r * 0.18, 0, 0, TAU);
-    ctx.fill();
-  }
-  // logs
-  ctx.fillStyle = rgba(mix(P.sil, [90, 50, 30], 0.35));
-  ctx.save();
-  ctx.translate(x, y - 3);
-  ctx.rotate(-0.35);
-  ctx.fillRect(-r * 0.8, -2.5, r * 1.6, 5);
-  ctx.rotate(0.7);
-  ctx.fillRect(-r * 0.8, -2.5, r * 1.6, 5);
-  ctx.restore();
-  if (out) return;
-  // glow
-  const flick = 0.85 + 0.1 * Math.sin(t * 11 + x) + 0.05 * Math.sin(t * 23);
-  P.glow(x, y - r * 0.6, r * (5 + 3 * P.lights), (0.45 + 0.55 * P.lights) * flick);
-  // flames: three layered tongues
-  const layers = [
-    [[255, 120, 50], 1.0],
-    [[255, 186, 70], 0.72],
-    [[255, 240, 190], 0.42],
-  ];
-  for (const [col, k] of layers) {
-    ctx.fillStyle = rgba(col);
-    ctx.beginPath();
-    const n = 3;
-    for (let i = 0; i < n; i++) {
-      const ox = (i - 1) * r * 0.32 * k;
-      const hh = r * (1.5 + 0.5 * Math.sin(t * 9 + i * 2.1 + k * 3)) * k * (i === 1 ? 1.25 : 0.85);
-      const sway = Math.sin(t * 7 + i + k) * r * 0.15;
-      const w = r * 0.42 * k;
-      ctx.moveTo(x + ox - w, y - 3);
-      ctx.quadraticCurveTo(x + ox - w * 0.9, y - hh * 0.5, x + ox + sway, y - 3 - hh);
-      ctx.quadraticCurveTo(x + ox + w * 0.9, y - hh * 0.5, x + ox + w, y - 3);
-      ctx.closePath();
-    }
-    ctx.fill();
   }
 }
 

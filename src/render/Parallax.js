@@ -17,6 +17,7 @@ import { createRandom } from '../math/random.js';
 import { clamp } from '../math/utils.js';
 import { hex, mix, rgba, scale, colorDistance } from './color.js';
 import { makeCanvas, sizeCanvas, wrap } from './canvas.js';
+import { drawHorizonLight } from './HorizonLight.js';
 
 /* All vertical values are fractions of the screen height. */
 const LAYERS = [
@@ -162,7 +163,7 @@ export class Parallax {
    * Draws layer i in screen space.
    * @param L layout { w, h, horizonY, camX, baseScale, zoom, vshift }
    */
-  drawLayer(ctx, i, L) {
+  drawLayer(ctx, i, L, light = null) {
     const layer = this.layers[i];
     const cfg = layer.cfg;
     const sc = 1 - (1 - L.zoom) * cfg.par * 1.6;
@@ -170,7 +171,22 @@ export class Parallax {
     const top = L.horizonY + ((layer.stripTop * L.h) - L.horizonY) * sc + L.vshift * cfg.par * 3;
     const hgt = layer.stripH * L.h * sc;
     const off = wrap(L.camX * L.baseScale * cfg.par, W);
-    for (let x = -off; x < L.w; x += W) ctx.drawImage(layer.canvas, x, top, W + 0.5, hgt);
+    const screenTransform = light && i < 3 ? ctx.getTransform() : null;
+    for (let x = -off; x < L.w; x += W) {
+      ctx.drawImage(layer.canvas, x, top, W + 0.5, hgt);
+      if (screenTransform) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, top, W, hgt);
+        ctx.clip();
+        ctx.translate(x, top);
+        ctx.scale((W + 0.5) / layer.canvas.width, hgt / layer.canvas.height);
+        ctx.clip(layer.body);
+        ctx.setTransform(screenTransform);
+        drawHorizonLight(ctx, light, L, 0.52 - i * 0.12);
+        ctx.restore();
+      }
+    }
     // solid continuation under the strip (in case the strip bottom is above the screen bottom)
     const below = top + hgt - 1;
     if (below < L.h) {
