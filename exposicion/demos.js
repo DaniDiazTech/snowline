@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, FeatureType, SimEvent, TICK_MS, TICK_HZ } from '../src/contracts.js';
+import { DEFAULT_SETTINGS, FeatureType, NET_SEND_HZ_CROWDED, SimEvent, TICK_MS, TICK_HZ } from '../src/contracts.js';
 import { generateCourse } from '../src/world/Course.js';
 import { RiderSim } from '../src/sim/RiderSim.js';
 import { sampleAtmosphere, arcOf, expectedRaceS } from '../src/render/DayCycle.js';
@@ -111,7 +111,7 @@ function drawBanks(ctx, banks, mesh = false) {
 function terrain(figure, ctx) {
   const selector = figure.querySelector('select');
   const buttons = [...figure.querySelectorAll('[data-view]')];
-  let view = 'height';
+  let view = buttons.find((button) => button.getAttribute('aria-pressed') === 'true').dataset.view;
   for (const seed of terrainSeed) selector.append(new Option(seed, seed));
 
   function draw() {
@@ -411,12 +411,14 @@ function network(figure, ctx) {
   const field = { heightAt: () => ctx.canvas.height };
   const progress = figure.querySelector('#network-progress');
   const smoothing = figure.querySelector('#network-interpolation');
-  const interval = TICK_HZ / 6;
+  const interval = TICK_HZ / NET_SEND_HZ_CROWDED;
   const duration = TICK_HZ * 1.5;
-  const wave = (tick) => 280 + 72 * Math.cos(tick / 14);
+  const waveCenter = ctx.canvas.height * .58;
+  const waveHeight = ctx.canvas.height * .145;
+  const wave = (tick) => waveCenter + waveHeight * Math.cos(tick / 14);
   const packets = pointsBetween(0, duration, duration / interval, (tick) => ({
     t: tick * TICK_MS, x: 82 + 8 * tick, y: wave(tick), vx: 8 * TICK_HZ,
-    vy: -72 / 14 * Math.sin(tick / 14) * TICK_HZ, angle: 0, mode: 'air',
+    vy: -waveHeight / 14 * Math.sin(tick / 14) * TICK_HZ, angle: 0, mode: 'air',
   }));
   const points = (packet) => [packet.x, packet.y];
 
@@ -446,7 +448,103 @@ function network(figure, ctx) {
   return draw;
 }
 
-const initializers = { terrain, layers: landscape, atmosphere: landscape, jump, network };
+function perlin(figure, ctx) {
+  const noise = new PerlinNoise1D(terrainSeed[0]);
+  const input = figure.querySelector('#perlin-x');
+  const output = figure.querySelector('#perlin-value');
+  const domain = Math.ceil(Number(input.max));
+  const project = transform(ctx, 0, domain, -.65, .65);
+  const plot = (x, y) => project([x, -y]);
+  const trace = pointsBetween(0, domain, 180, (x) => plot(x, noise.noise(x)));
+  const number = new Intl.NumberFormat('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  function draw() {
+    const x = Number(input.value);
+    const cell = Math.floor(x);
+    const t = x - cell;
+    const g0 = noise.gradientAt(cell);
+    const g1 = noise.gradientAt(cell + 1);
+    const [left] = plot(cell, 0);
+    const [right] = plot(cell + 1, 0);
+    const { height } = ctx.canvas;
+    grid(ctx);
+    ctx.fillStyle = '#f7bd8624';
+    ctx.fillRect(left, 48, right - left, height - 101);
+    line(ctx, [plot(0, 0), plot(domain, 0)], '#edf4fb55');
+    for (let i = 0; i <= domain; i++) {
+      const [px, py] = plot(i, 0);
+      line(ctx, [[px, 50], [px, height - 52]], '#ebf1ff45', 1, [4, 5]);
+      circle(ctx, px, py, 5, chalk);
+      label(ctx, String(i), px - 5, height - 27);
+    }
+    line(ctx, [plot(cell, 0), plot(cell + .74, .74 * g0)], '#8ad7ef', 2, [6, 6]);
+    line(ctx, [plot(cell + .26, -.74 * g1), plot(cell + 1, 0)], '#a4dfa8', 2, [6, 6]);
+    label(ctx, 'g₀', left + 10, 26, '#8ad7ef');
+    label(ctx, 'g₁', right - 31, 26, '#a4dfa8');
+    line(ctx, trace, peach, 4);
+    const [px, py] = plot(x, noise.noise(x));
+    line(ctx, [[px, height - 52], [px, py]], '#ffc191', 2, [3, 6]);
+    circle(ctx, px, py, 8, peach);
+    output.value = 't = ' + number.format(t);
+  }
+
+  input.addEventListener('input', draw);
+  return draw;
+}
+
+function overlap(figure, ctx) {
+  const input = figure.querySelector('#overlap-progress');
+  const switchView = figure.querySelector('#switch-rider');
+  const { width, height } = ctx.canvas;
+  const startX = 55;
+  const endX = width - 55;
+  const trackY = (x) => 250 + x * .13 + 21 * Math.sin(x / 130);
+  const lineA = (x) => trackY(x) - 97 * Math.sin(Math.PI * x / width) ** 8;
+  const lineB = (x) => trackY(x) - 97 * Math.sin(Math.PI * x / width) ** 2;
+  const local = peach;
+  const remote = '#88d7ef';
+
+  function markers(x, path, color, name, offset, ghost) {
+    const y = path(x);
+    ctx.globalAlpha = ghost ? .64 : 1;
+    circle(ctx, x, y - 9, 13, color);
+    line(ctx, [[x - 19, y + 5], [x + 19, y + 5]], color, 5);
+    ctx.globalAlpha = 1;
+    label(ctx, name, x + offset[0], y + offset[1], color);
+  }
+
+  function draw() {
+    grid(ctx);
+    const firstIsLocal = switchView.getAttribute('aria-pressed') !== 'true';
+    const position = Number(input.value) / 100;
+    const pathA = pointsBetween(startX, endX, 100, (x) => [x, lineA(x)]);
+    const pathB = pointsBetween(startX, endX, 100, (x) => [x, lineB(x)]);
+    const ground = pointsBetween(0, width, 80, (x) => [x, trackY(x)]);
+    fill(ctx, [...ground, [width, height], [0, height]], sky.rock);
+    line(ctx, ground, chalk, 5);
+    line(ctx, pathA, firstIsLocal ? local : remote, 3, firstIsLocal ? [] : [4, 7]);
+    line(ctx, pathB, firstIsLocal ? remote : local, 3, firstIsLocal ? [4, 7] : []);
+    const crossing = width / 2;
+    circle(ctx, crossing, lineA(crossing), 5, chalk);
+    const front = lerp(startX, endX, position);
+    // B starts ahead and moves more slowly, so the boards meet halfway.
+    const other = lerp(startX + 118, endX - 118, position);
+    markers(front, lineA, firstIsLocal ? local : remote, 'A', [-27, -27], !firstIsLocal);
+    markers(other, lineB, firstIsLocal ? remote : local, 'B', [17, -27], firstIsLocal);
+    label(ctx, firstIsLocal ? 'A · Física local     B · Fantasma' : 'B · Física local     A · Fantasma', 34, 36);
+  }
+
+  input.addEventListener('input', draw);
+  switchView.addEventListener('click', () => {
+    const other = switchView.getAttribute('aria-pressed') !== 'true';
+    switchView.setAttribute('aria-pressed', other);
+    switchView.textContent = other ? 'Vista de A' : 'Vista de B';
+    draw();
+  });
+  return draw;
+}
+
+const initializers = { perlin, terrain, layers: landscape, atmosphere: landscape, jump, overlap, network };
 const initialized = new WeakMap();
 
 export function openDemo(slide) {

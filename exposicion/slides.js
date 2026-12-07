@@ -1,4 +1,5 @@
 import { encodeQr } from '../src/ui/qr.js';
+import './mqtt.js';
 
 const deck = document.querySelector('.deck');
 const slides = Array.from(deck.querySelectorAll('section.slide'));
@@ -9,16 +10,12 @@ const counter = document.querySelector('#counter');
 const fullscreen = document.querySelector('#fullscreen');
 const panel = document.querySelector('#panel');
 const panelBody = document.querySelector('#panel-body');
-const panelTitle = document.querySelector('#panel-title');
-const questions = document.querySelector('#questions');
+const preview = document.querySelector('#preview');
 const video = document.querySelector('#descent');
-const total = slides.reduce((sum, slide) => sum + Number(slide.dataset.seconds), 0);
-const titleOf = (slide) => slide.querySelector('h1, h2').textContent;
-const time = (seconds) => new Intl.NumberFormat('es', { minimumIntegerDigits: 2 }).format(Math.floor(seconds / 60)) + ':' + String(seconds % 60).padStart(2, '0');
 
 let current = -1;
-let trigger;
 let demos;
+let swipeStart;
 
 function go(index, updateHistory = true, focus = false) {
   if (index < 0 || index >= slides.length || current === index) return;
@@ -48,68 +45,11 @@ function go(index, updateHistory = true, focus = false) {
   }
 }
 
-function button(label, dataKey, key) {
-  const node = document.createElement('button');
-  node.type = 'button';
-  node.textContent = label;
-  node.dataset[dataKey] = key;
-  return node;
-}
-
-function openPanel(mode) {
-  const slide = slides[current];
-  if (!panel.open) trigger = document.activeElement;
-  panelBody.replaceChildren();
-  if (mode === 'preview') {
-    panelTitle.textContent = 'El descenso';
-    const clip = video.cloneNode(true);
-    clip.removeAttribute('id');
-    panelBody.append(clip);
-  } else if (mode === 'notes') {
-    panelTitle.textContent = 'Guion';
-    const heading = document.createElement('h3');
-    heading.textContent = titleOf(slide) + ' · ' + time(Number(slide.dataset.seconds));
-    panelBody.append(heading, slide.querySelector('.notes').content.cloneNode(true));
-    const links = document.createElement('div');
-    links.className = 'demo-tools';
-    links.append(button('Guion completo', 'panel', 'all'), button('Preguntas', 'panel', 'questions'));
-    panelBody.append(links);
-  } else if (mode === 'questions') {
-    panelTitle.textContent = 'Preguntas';
-    panelBody.append(questions.content.cloneNode(true));
-  } else if (mode === 'all') {
-    panelTitle.textContent = 'Guion completo';
-    for (const item of slides) {
-      const part = document.createElement('details');
-      const summary = document.createElement('summary');
-      summary.textContent = titleOf(item) + ' · ' + time(Number(item.dataset.seconds));
-      part.open = item === slide;
-      part.append(summary, item.querySelector('.notes').content.cloneNode(true));
-      panelBody.append(part);
-    }
-  } else {
-    panelTitle.textContent = 'Índice';
-    const duration = document.createElement('p');
-    duration.textContent = time(total) + ' de exposición + ' + time(Number(questions.dataset.seconds)) + ' de preguntas';
-    const list = document.createElement('ol');
-    list.className = 'panel-links';
-    let elapsed = 0;
-    for (const item of slides) {
-      const row = document.createElement('li');
-      const link = button(titleOf(item), 'go', item.id);
-      const timestamp = document.createElement('span');
-      timestamp.className = 'panel-time';
-      timestamp.textContent = time(elapsed);
-      if (item === slide) link.setAttribute('aria-current', 'step');
-      elapsed += Number(item.dataset.seconds);
-      link.append(timestamp);
-      row.append(link);
-      list.append(row);
-    }
-    panelBody.append(duration, list);
-  }
-  if (!panel.open) panel.showModal();
-  else panel.querySelector('form button').focus();
+function openPreview() {
+  const clip = video.cloneNode(true);
+  clip.removeAttribute('id');
+  panelBody.replaceChildren(clip);
+  panel.showModal();
 }
 
 function toggleFullscreen() {
@@ -155,22 +95,34 @@ window.addEventListener('hashchange', syncHash);
 previous.addEventListener('click', () => go(current - 1, true, true));
 next.addEventListener('click', () => go(current + 1, true, true));
 fullscreen.addEventListener('click', toggleFullscreen);
+preview.addEventListener('click', openPreview);
 document.addEventListener('fullscreenchange', () => {
-  fullscreen.setAttribute('aria-pressed', Boolean(document.fullscreenElement));
-});
-document.addEventListener('click', (event) => {
-  const control = event.target.closest('[data-panel], [data-go]');
-  if (!control) return;
-  if (control.dataset.panel) openPanel(control.dataset.panel);
-  else {
-    panel.close();
-    go(slides.findIndex((slide) => slide.id === control.dataset.go), true, true);
-  }
+  const active = Boolean(document.fullscreenElement);
+  document.documentElement.classList.toggle('presenting', active);
+  fullscreen.setAttribute('aria-pressed', active);
+  if (active) deck.focus({ preventScroll: true });
 });
 panel.addEventListener('close', () => {
   panelBody.querySelector('video')?.pause();
-  if (trigger?.isConnected && !trigger.closest('[hidden]')) trigger.focus();
+  panelBody.replaceChildren();
+  preview.focus();
 });
+deck.addEventListener('touchstart', (event) => {
+  if (event.touches.length !== 1 || event.target.closest('button, input, select, a, video')) {
+    swipeStart = null;
+    return;
+  }
+  const { clientX, clientY } = event.touches[0];
+  swipeStart = [clientX, clientY];
+}, { passive: true });
+deck.addEventListener('touchend', (event) => {
+  if (!swipeStart) return;
+  const { clientX, clientY } = event.changedTouches[0];
+  const dx = clientX - swipeStart[0];
+  const dy = clientY - swipeStart[1];
+  swipeStart = null;
+  if (Math.abs(dx) > 65 && Math.abs(dx) > 2 * Math.abs(dy)) go(current + (dx < 0 ? 1 : -1));
+}, { passive: true });
 document.addEventListener('keydown', (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey || panel.open) return;
   if (event.target.closest?.('input, select, textarea, video, summary, [contenteditable]')) return;
@@ -181,8 +133,6 @@ document.addEventListener('keydown', (event) => {
     PageUp: () => go(current - 1, true, true),
     Home: () => go(0, true, true),
     End: () => go(slides.length - 1, true, true),
-    g: () => openPanel('notes'),
-    p: () => openPanel('questions'),
     f: toggleFullscreen,
   };
   if (actions[event.key]) {

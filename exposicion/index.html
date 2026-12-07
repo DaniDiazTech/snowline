@@ -15,34 +15,26 @@
   <header class="toolbar">
     <a class="brand" href="#portada"><img src="../assets/icon.svg" width="28" height="28" alt=""> Snowline</a>
     <nav class="tools" aria-label="Herramientas de presentación">
-      <button type="button" data-panel="index">Índice</button>
-      <button type="button" data-panel="notes">Guion</button>
       <button type="button" id="fullscreen" title="Pantalla completa (F)" aria-label="Pantalla completa">⛶</button>
     </nav>
   </header>
 
   <main id="contenido" class="deck" tabindex="-1">
-    <section class="slide hero cover" id="portada" data-seconds="90" aria-labelledby="titulo-portada">
+    <section class="slide hero cover" id="portada" data-seconds="60" aria-labelledby="titulo-portada">
       <img class="hero-image" src="media/portada.webp" alt="" fetchpriority="high">
       <div class="hero-copy enter">
         <p class="eyebrow">Computación Visual · Universidad Nacional de Colombia</p>
         <h1 id="titulo-portada">Snowline</h1>
         <p>Una carrera de snowboard en el navegador.</p>
       </div>
-      <template class="notes">
-        <ul>
-          <li>Empezar con el clip corto del salto. Señalar el barranco, la bufanda y las montañas.</li>
-          <li>Contar qué nos gustó de Alto’s Adventure: el descenso con un botón, la cámara lateral y el paisaje en capas.</li>
-          <li>Explicar qué hicimos en Snowline: un descenso que se puede correr contra bots o con amigos en una sala web.</li>
-        </ul>
-        <button type="button" data-go="demo">Ver el clip</button>
-      </template>
-      <button class="hero-play enter" type="button" data-panel="preview">▶ Ver el descenso</button>
+      <button class="hero-play enter" type="button" id="preview">▶ Ver el descenso</button>
     </section>
 
-    <section class="slide split cream" id="comparacion" data-seconds="90" aria-labelledby="titulo-comparacion">
+    <section class="slide wide cream" id="comparacion" data-seconds="60" aria-labelledby="titulo-comparacion">
       <div class="copy enter">
         <h2 id="titulo-comparacion">Antes y después</h2>
+        <p>La simulación sigue corriendo mientras cambia el motor gráfico.</p>
+        <div class="tech-row"><span><img src="media/logos/playcanvas.svg" alt="">PlayCanvas</span><span><img src="media/logos/webgl.svg" alt="">WebGL 2</span></div>
       </div>
       <figure class="visual enter" id="comparison">
         <div class="compare-view">
@@ -56,49 +48,75 @@
           <input id="compare-range" type="range" min="0" max="100" value="48">
         </div>
       </figure>
-      <template class="notes">
-        <ul>
-          <li>Arrastrar el deslizador. Las capturas comparten semilla, posición de carrera y hora del día. Señalar el borde de la nieve y la profundidad de las montañas.</li>
-          <li>PlayCanvas dibuja el terreno, el paisaje y los corredores con WebGL 2. La física y la interfaz tienen sus propias capas.</li>
-          <li>El cliente nuevo conserva el servidor de salas. La migración permitió cambiar cómo se dibuja una carrera compatible con el cliente anterior.</li>
-        </ul>
-      </template>
     </section>
 
-    <section class="slide split ink" id="terreno" data-seconds="180" aria-labelledby="titulo-terreno">
+    <section class="slide wide ink" id="perlin" data-seconds="90" aria-labelledby="titulo-perlin">
       <div class="copy enter">
-        <h2 id="titulo-terreno">El terreno</h2>
-        <p>Semilla · Pendiente · Altura</p>
-        <pre class="sample"><code>slope[i] = catmullRomScalar(
-  cp[j - 1], cp[j], cp[j + 1], cp[j + 2], u - j
-);
-h[i] = h[i - 1] + 0.5 * (slope[i - 1] + slope[i]) * step;</code></pre>
+        <h2 id="titulo-perlin">Ruido de Perlin</h2>
+        <p>La semilla fija una inclinación en cada punto entero. Entre dos puntos mezclamos sus aportes.</p>
+      </div>
+      <div class="formula-layout enter">
+        <figure class="visual diagram" data-demo="perlin">
+          <canvas width="900" height="470" role="img" aria-label="Curva de ruido Perlin con el intervalo actual y las tangentes en sus extremos">Curva de Perlin.</canvas>
+          <div class="demo-tools">
+            <label for="perlin-x">Posición <output id="perlin-value" for="perlin-x"></output></label>
+            <input id="perlin-x" type="range" min="0" max="3.99" step=".01" value="1.35">
+          </div>
+        </figure>
+        <div class="equations">
+          <p><small>Distancia dentro de la celda</small><span class="formula">t = x − ⌊x⌋</span></p>
+          <p><small>Peso de la mezcla</small><span class="formula">w(t) = 6t⁵ − 15t⁴ + 10t³</span></p>
+          <p><small>Aportes de los extremos</small><span class="formula">N(x) = lerp(g₀t, g₁(t − 1), w)</span></p>
+        </div>
+      </div>
+      <p class="under-note">El peso llega a 0 y a 1 con derivada cero. La curva sigue la tangente al cruzar de celda.</p>
+    </section>
+
+    <section class="slide split reverse frost" id="terreno" data-seconds="90" aria-labelledby="titulo-terreno">
+      <div class="copy enter">
+        <h2 id="titulo-terreno">La forma de la pista</h2>
+        <ol class="steps">
+          <li><strong>Relieve.</strong> Mezclamos varias escalas de Perlin para obtener pendientes largas y ondulaciones cortas.</li>
+          <li><strong>Pendiente.</strong> Cada 160 px colocamos un punto de control. Catmull–Rom usa cuatro puntos vecinos para obtener la pendiente entre ellos.</li>
+          <li><strong>Altura.</strong> Sumamos el área bajo la pendiente con la regla del trapecio.</li>
+        </ol>
+        <p class="formula standalone">hᵢ = hᵢ₋₁ + ½(sᵢ₋₁ + sᵢ) Δx</p>
       </div>
       <figure class="visual diagram enter" data-demo="terrain">
-        <canvas width="900" height="470" aria-label="Pendiente, perfil o malla de un barranco generados con el terreno del juego" role="img">Diagrama del terreno</canvas>
+        <canvas width="900" height="470" aria-label="Pendiente y perfil de altura de una pista de Snowline" role="img">Diagrama del terreno</canvas>
         <div class="demo-tools">
           <label>Semilla <select class="terrain-seed" data-seeds="42,186,23"></select></label>
           <div class="segmented" aria-label="Vista del terreno">
-            <button type="button" data-view="slope" aria-pressed="false">Pendiente</button>
-            <button type="button" data-view="height" aria-pressed="true">Altura</button>
-            <button type="button" data-view="mesh" aria-pressed="false">Malla</button>
+            <button type="button" data-view="slope" aria-pressed="true">Pendiente</button>
+            <button type="button" data-view="height" aria-pressed="false">Altura</button>
           </div>
         </div>
       </figure>
-      <template class="notes">
-        <ul>
-          <li>Cambiar la semilla. Con una semilla y los mismos ajustes se reproduce la pista.</li>
-          <li>Perlin 1D genera valores relacionados entre posiciones vecinas. Combinar frecuencias produce ondulaciones grandes y pequeñas. Catmull–Rom interpola los puntos de control de pendiente.</li>
-          <li>Mostrar la segunda línea de código. Acumula el área bajo la pendiente con la regla del trapecio y obtiene el perfil base. El juego incorpora formas como rampas y luego evalúa alturas entre muestras con Hermite.</li>
-          <li>Activar la malla. El dibujo usa una triangulación simplificada del tramo real. Las dos orillas se triangulan por separado para que el hueco siga abierto. Recuperar esta vista al hablar del salto.</li>
-        </ul>
-      </template>
     </section>
 
-    <section class="slide split frost" id="camara" data-seconds="150" aria-labelledby="titulo-camara">
+    <section class="slide wide dusk" id="malla" data-seconds="60" aria-labelledby="titulo-malla">
+      <div class="copy enter">
+        <h2 id="titulo-malla">La malla y el suelo</h2>
+        <p>Hermite devuelve la altura entre muestras. El dibujo y la física consultan ese perfil.</p>
+      </div>
+      <figure class="visual diagram enter" data-demo="terrain">
+        <canvas width="900" height="470" aria-label="Triángulos de las dos orillas con el barranco abierto" role="img">Malla del terreno</canvas>
+        <div class="demo-tools">
+          <label>Semilla <select class="terrain-seed" data-seeds="42,186,23"></select></label>
+          <div class="segmented" aria-label="Vista de la malla">
+            <button type="button" data-view="height" aria-pressed="false">Contorno</button>
+            <button type="button" data-view="mesh" aria-pressed="true">Triángulos</button>
+          </div>
+        </div>
+      </figure>
+      <p class="under-note">Cada orilla se triangula por separado. Así queda abierto el barranco.</p>
+    </section>
+
+    <section class="slide split reverse frost" id="camara" data-seconds="75" aria-labelledby="titulo-camara">
       <div class="copy enter">
         <h2 id="titulo-camara">Cámara y capas</h2>
-        <p>Las montañas lejanas se mueven menos.</p>
+        <p>Las montañas lejanas se mueven menos y se acercan al color del cielo.</p>
+        <p class="detail">Dibujamos de atrás hacia adelante. La cámara mira por delante del corredor para que se alcancen a leer los obstáculos.</p>
       </div>
       <figure class="visual diagram enter" data-demo="layers">
         <canvas width="900" height="470" aria-label="Paisaje con capas que se desplazan a distinta velocidad" role="img">Diagrama del paralaje</canvas>
@@ -107,19 +125,12 @@ h[i] = h[i - 1] + 0.5 * (slope[i - 1] + slope[i]) * step;</code></pre>
           <label for="layer-camera">Cámara</label><input id="layer-camera" type="range" min="0" max="100" value="30">
         </div>
       </figure>
-      <template class="notes">
-        <ul>
-          <li>Empezar con el cielo y añadir cordilleras, pista y primer plano. Cada pasada cubre parte de la anterior. El orden de atrás hacia adelante ilustra el algoritmo del pintor.</li>
-          <li>Mover la cámara. El terreno cercano recorre más pantalla que las montañas del fondo. Las capas lejanas también se acercan al color del cielo y pierden contraste.</li>
-          <li>En la carrera, la cámara convierte las coordenadas del mundo a píxeles de pantalla, ajusta la escala y mira hacia adelante. Eso deja tiempo para leer la pista.</li>
-        </ul>
-      </template>
     </section>
 
-    <section class="slide split dusk" id="luz" data-seconds="90" aria-labelledby="titulo-luz">
+    <section class="slide wide dusk" id="luz" data-seconds="60" aria-labelledby="titulo-luz">
       <div class="copy enter">
         <h2 id="titulo-luz">Luz y clima</h2>
-        <p>Día / Atardecer / Noche</p>
+        <p>Mezclamos las paletas en OKLab. La niebla reduce el contraste entre las cordilleras.</p>
       </div>
       <figure class="visual diagram enter" data-demo="atmosphere">
         <canvas width="900" height="470" aria-label="Montañas con una paleta, luz y precipitación que cambian según la hora y el clima" role="img">Diagrama del ciclo de luz</canvas>
@@ -129,19 +140,13 @@ h[i] = h[i - 1] + 0.5 * (slope[i - 1] + slope[i]) * step;</code></pre>
           <select id="weather"><option value="clear">Despejado</option><option value="fog">Niebla</option><option value="snow">Nieve</option><option value="storm">Tormenta</option></select>
         </div>
       </figure>
-      <template class="notes">
-        <ul>
-          <li>Arrastrar la hora. Los colores del cielo, la nieve y las crestas vienen de la función de atmósfera de Snowline.</li>
-          <li>El juego convierte los colores de las paletas a OKLab, interpola allí y devuelve RGB para dibujar. El espacio se diseñó para que distancias numéricas parecidas correspondan mejor a cambios visuales parecidos.</li>
-          <li>Activar niebla y nieve. La niebla acerca las cordilleras al tono del aire. La precipitación indica movimiento y dirección. La escena de esta slide simplifica el dibujo del clima para que se lean las capas.</li>
-        </ul>
-      </template>
     </section>
 
-    <section class="slide split ink" id="salto" data-seconds="240" aria-labelledby="titulo-salto">
+    <section class="slide split ink" id="salto" data-seconds="105" aria-labelledby="titulo-salto">
       <div class="copy enter">
         <h2 id="titulo-salto">El salto</h2>
         <p>Pulsa para saltar. Mantén para girar.</p>
+        <p class="detail">La física avanza cada 1/60 s. La imagen mezcla la altura y el ángulo de los dos ticks que rodean el cuadro.</p>
         <pre class="sample"><code>y: lerp(this.prev.y, s.y, a),
 angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
       </div>
@@ -158,41 +163,100 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
         </div>
         <figcaption id="jump-status" aria-live="polite"></figcaption>
       </figure>
-      <template class="notes">
-        <ul>
-          <li>Mover Inicio hacia atrás para saltar temprano. Comparar con el intento al borde. El contorno y las trayectorias se calculan con el terreno y la física de Snowline.</li>
-          <li>Mantener el botón más tiempo y seguir el ángulo de la tabla. Para juzgar el aterrizaje se compara la orientación del corredor con la tangente de la nieve.</li>
-          <li>La simulación avanza a 60 Hz. En la repetición lenta, desactivar Interpolar para mostrar las poses por tick y volver a activar para ver los puntos intermedios. Lerp mezcla la altura anterior y actual. La variante angular toma el giro corto.</li>
-          <li>Activar Bufanda. El esquema marca su punto fijo y las restricciones de distancia. En el juego es una cadena Verlet de 16 puntos anclada al cuello.</li>
-        </ul>
-      </template>
     </section>
 
-    <section class="slide split frost" id="multijugador" data-seconds="120" aria-labelledby="titulo-multijugador">
+    <section class="slide split reverse frost" id="corredores" data-seconds="75" aria-labelledby="titulo-corredores">
       <div class="copy enter">
-        <h2 id="titulo-multijugador">Multijugador</h2>
-        <p class="stat"><strong>30</strong> corredores</p>
-        <p>2 clientes con gráficos y 28 simulados.</p>
+        <h2 id="titulo-corredores">Entre corredores</h2>
+        <p>Los corredores se pueden atravesar. Cada uno choca con el terreno y los obstáculos.</p>
+        <p class="detail">El rival remoto se dibuja como un fantasma interpolado. Su posición puede aportar a la ayuda de alcance, pero el motor no calcula contactos ni empujes entre tablas.</p>
+        <p class="detail">Con 30 corredores habría 435 pares posibles por paso de física.</p>
+      </div>
+      <figure class="visual diagram enter" data-demo="overlap">
+        <canvas width="900" height="470" aria-label="Dos corredores se cruzan sin cambiar de trayectoria. Cada vista simula a su propio corredor." role="img">Cruce de corredores</canvas>
+        <div class="demo-tools">
+          <label for="overlap-progress">Cruce</label><input id="overlap-progress" type="range" value="50">
+          <button id="switch-rider" type="button" aria-pressed="false">Vista de B</button>
+        </div>
+      </figure>
+    </section>
+
+    <section class="slide architecture frost" id="sala" data-seconds="80" aria-labelledby="titulo-sala">
+      <div class="copy enter">
+        <h2 id="titulo-sala">La sala de carrera</h2>
+        <p>El anfitrión es uno de los navegadores. Coordina la salida y consolida los resultados.</p>
+      </div>
+      <div class="flow three enter">
+        <article><span class="step-label">Antes de salir</span><h3>Anfitrión</h3><p>Envía semilla, ajustes y hora de salida. Cada navegador calcula la diferencia con el reloj del anfitrión.</p></article>
+        <article><span class="step-label">Durante la carrera</span><h3>Cada navegador</h3><p>Genera la pista, simula su tabla a 60 Hz y reconstruye la posición de los rivales.</p></article>
+        <article><span class="step-label">En la meta</span><h3>Clasificación</h3><p>El corredor reporta su tiempo en ticks. El anfitrión valida el reporte y lo comparte con la sala.</p></article>
+      </div>
+      <p class="under-note">Tiempo de carrera = ticks × 1/60 s</p>
+    </section>
+
+    <section class="slide architecture ink" id="mqtt" data-seconds="100" aria-labelledby="titulo-mqtt">
+      <div class="copy enter">
+        <div class="tech-row invert"><span><img src="media/logos/mqtt.svg" alt="">MQTT</span></div>
+        <h2 id="titulo-mqtt">Publicar y suscribirse</h2>
+        <p>El broker recibe un mensaje y lo reenvía a quienes siguen ese tema.</p>
+      </div>
+      <div class="mqtt-view enter">
+        <div class="topic-switch" role="group" aria-label="Tipo de mensaje">
+          <button type="button" data-topic="state" aria-pressed="true">Posición</button>
+          <button type="button" data-topic="control" aria-pressed="false">Control</button>
+          <button type="button" data-topic="meta" aria-pressed="false">Sala</button>
+        </div>
+        <div class="flow three mqtt-flow" aria-label="Publicador, broker y suscriptores">
+          <article><span class="step-label">Publica</span><h3 id="mqtt-sender">Corredor A</h3><p id="mqtt-payload">Tick, posición, velocidad y otros datos de la pose.</p></article>
+          <article><span class="step-label">Reenvía</span><h3>Mosquitto</h3><code id="mqtt-topic">s/&lt;id&gt;</code><p id="mqtt-policy">QoS 0 · Sin reintento</p></article>
+          <article><span class="step-label">Reciben</span><h3 id="mqtt-receivers">Corredores B y C</h3><code id="mqtt-subscription">s/+</code><p id="mqtt-action">Conservan las muestras recientes e interpolan entre ellas.</p></article>
+        </div>
+        <p id="mqtt-note" class="under-note" aria-live="polite">Si se pierde una posición, la siguiente actualización toma su lugar.</p>
+      </div>
+    </section>
+
+    <section class="slide architecture cream" id="gcp" data-seconds="60" aria-labelledby="titulo-gcp">
+      <div class="copy enter">
+        <h2 id="titulo-gcp">El servidor en GCP</h2>
+        <p>GitHub Pages sirve el juego. Una máquina virtual en Google Cloud mantiene la conexión entre jugadores.</p>
+      </div>
+      <div class="deploy enter">
+        <article class="hosting">
+          <img src="media/logos/github.svg" alt="">
+          <h3>GitHub Pages</h3><p>Entrega HTML, JavaScript y los recursos del juego al navegador.</p><span class="route-label">HTTPS →</span>
+        </article>
+        <div class="browser-node"><img src="../assets/icon.svg" alt=""><strong>Navegador</strong><small>MQTT sobre WebSocket seguro →</small></div>
+        <div class="cloud">
+          <div class="cloud-title"><img src="media/logos/googlecloud.svg" alt=""><strong>Google Cloud · Compute Engine</strong></div>
+          <div class="cloud-services">
+            <article><img src="media/logos/caddy.svg" alt=""><h3>Caddy</h3><p>Termina TLS en el puerto 443 y pasa el WebSocket a Mosquitto dentro de la VM.</p></article>
+            <article><img src="media/logos/eclipsemosquitto.svg" alt=""><h3>Mosquitto</h3><p>Escucha en la propia VM y distribuye los mensajes de cada sala según el tema.</p></article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="slide wide frost" id="multijugador" data-seconds="75" aria-labelledby="titulo-multijugador">
+      <div class="copy enter">
+        <h2 id="titulo-multijugador">30 corredores</h2>
+        <p>2 clientes con gráficos y 28 simulados. Los dos clientes recibieron la misma clasificación.</p>
       </div>
       <figure class="visual diagram enter" data-demo="network">
-        <canvas width="900" height="470" aria-label="Posiciones enviadas por MQTT y trayectoria interpolada de un rival" role="img">Diagrama de las posiciones recibidas</canvas>
+        <canvas width="900" height="320" aria-label="Posiciones enviadas por MQTT y trayectoria interpolada de un rival" role="img">Diagrama de las posiciones recibidas</canvas>
         <div class="demo-tools">
           <label for="network-progress">Tiempo</label><input id="network-progress" type="range" min="0" max="100" value="49">
           <label><input id="network-interpolation" type="checkbox" checked> Interpolar</label>
         </div>
-        <figcaption>Física local a 60 Hz · Envíos a 6 Hz en una sala concurrida</figcaption>
+        <figcaption>Con más de 12 jugadores, los envíos bajan de 12 a 6 Hz. La física local sigue a 60 Hz.</figcaption>
       </figure>
-      <template class="notes">
-        <ul>
-          <li>El navegador simula al jugador local. MQTT distribuye estados de la sala. El receptor interpola las muestras de cada rival con posición y velocidad.</li>
-          <li>Mover Tiempo con Interpolar apagado y luego encendido. Lo que se suaviza es la reconstrucción visual del rival.</li>
-          <li>En una carrera de 30 corredores, un cliente PlayCanvas y uno Canvas 2D recibieron la clasificación final en el mismo orden. Los otros 28 clientes fueron simulados.</li>
-          <li>En la prueba separada de cinco segundos con 30 clientes simulados se entregaron 26.100 de 26.100 mensajes esperados. La latencia p95 fue de 113 ms desde el lugar de la prueba.</li>
-        </ul>
-      </template>
+      <div class="capacity enter">
+        <p><strong>5.220 entregas/s</strong><br>30 × 29 × 6 en una sala llena</p>
+        <p><strong>26.100 de 26.100</strong><br>Entregas en una prueba de 5 segundos</p>
+        <p><strong>113 ms, p95</strong><br>Latencia desde el lugar de la prueba</p>
+      </div>
     </section>
 
-    <section class="slide film ink" id="demo" data-seconds="90" aria-labelledby="titulo-demo">
+    <section class="slide film ink" id="demo" data-seconds="60" aria-labelledby="titulo-demo">
       <h2 id="titulo-demo" class="enter">Demo</h2>
       <figure class="film-frame enter">
         <video id="descent" controls playsinline preload="metadata" poster="media/demo.webp" aria-label="Clip de Snowline con rampas, saltos y aterrizajes">
@@ -200,12 +264,6 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
           <a href="media/descenso.mp4">Ver el clip</a>
         </video>
       </figure>
-      <template class="notes">
-        <ul>
-          <li>Reproducir el clip. Al comenzar, señalar la aproximación al barranco. En el siguiente salto, seguir la tabla, la bufanda y el aterrizaje.</li>
-          <li>Fijarse en cuánto se mueve la nieve cercana respecto al fondo. El video está incrustado en la slide.</li>
-        </ul>
-      </template>
     </section>
 
     <section class="slide hero closing" id="juega" data-seconds="30" aria-labelledby="titulo-juega">
@@ -217,12 +275,6 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
           <span>Abrir Snowline</span>
         </a>
       </div>
-      <template class="notes">
-        <ul>
-          <li>Dejar el QR en pantalla durante las preguntas. El enlace abre el juego en otra pestaña.</li>
-          <li>Abrir Preguntas desde el Guion si hace falta repasar un detalle.</li>
-        </ul>
-      </template>
     </section>
   </main>
 
@@ -234,17 +286,9 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
   </footer>
 
   <dialog id="panel" aria-labelledby="panel-title">
-    <div class="panel-head"><h2 id="panel-title"></h2><form method="dialog"><button aria-label="Cerrar">✕</button></form></div>
+    <div class="panel-head"><h2 id="panel-title">El descenso</h2><form method="dialog"><button aria-label="Cerrar">✕</button></form></div>
     <div id="panel-body"></div>
   </dialog>
 
-  <template id="questions" data-seconds="120">
-    <details><summary>¿Para qué se usan las dos splines?</summary><p>Catmull–Rom reconstruye las pendientes entre puntos de control. Hermite permite consultar la altura entre muestras usando alturas y tangentes. También se usa Hermite para reconstruir posiciones de rivales entre paquetes.</p></details>
-    <details><summary>¿Cómo hacemos que la tabla toque la nieve que vemos?</summary><p>La física consulta el perfil del terreno y el borde de la malla parte de ese perfil. El barranco se dibuja separando sus orillas. La física también tiene reglas para entrar y salir del hueco.</p></details>
-    <details><summary>¿Por qué usar un paso fijo?</summary><p>Las entradas se aplican en ticks de duración constante. Así podemos repetir un salto con la misma secuencia de entradas. La pantalla puede dibujar entre esos instantes.</p></details>
-    <details><summary>¿Cómo decide cuándo saltar el bot?</summary><p>Prueba entradas candidatas en una copia del simulador. Evalúa cuándo saltar, cuántas vueltas intentar y si el aterrizaje sale limpio.</p></details>
-    <details><summary>¿Cómo funciona la bufanda?</summary><p>Verlet calcula el movimiento a partir de las posiciones actual y anterior. El cuello fija el primer punto y las restricciones de distancia mantienen unidos los segmentos.</p></details>
-    <details><summary>¿Qué verificó la prueba de 30 corredores?</summary><p>Coincidieron las clasificaciones que recibieron los dos clientes renderizados, uno con PlayCanvas y el otro con Canvas 2D. Los otros 28 participantes fueron clientes simulados.</p></details>
-  </template>
 </body>
 </html>
