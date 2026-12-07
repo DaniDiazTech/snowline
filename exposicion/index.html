@@ -7,9 +7,103 @@
   <meta name="description" content="Una exposición de Computación Visual sobre Snowline, una carrera de snowboard para navegador.">
   <title>Snowline, Computación Visual</title>
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="slides.css?v=arquitectura-2">
-  <link rel="stylesheet" href="architecture.css?v=2">
-  <script type="module" src="slides.js?v=arquitectura-2"></script>
+  <link rel="stylesheet" href="slides.css?v=diagrama-3">
+  <style id="architecture-styles">
+.arch-scene {
+  --arch-ink: #10273e;
+  --arch-sub: #375772;
+  --arch-focus: #075989;
+  --arch-gold: #ffe2ad;
+  --text: #f3f8fd;
+  --secondary: #d2e1ef;
+  --slide-pad: clamp(1rem, 3vw, 2.5rem);
+  display: grid;
+  gap: clamp(.7rem, 1.5vh, 1.15rem);
+  align-content: safe center;
+  background: linear-gradient(180deg, #0b1b2dfc, #12283ce8 36%, #182e43b5 78%, #112236c4), url('media/noche.webp') center 63% / cover #10243a;
+  color: var(--text);
+}
+.arch-scene .arch-heading { width: min(100%, 75rem); margin: 0 auto; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .65rem 1rem; }
+.arch-scene .arch-heading h2 { font-size: clamp(2.35rem, 5vw, 4.55rem); }
+.arch-scene .arch-heading p { margin: .5rem 0 0; font-size: clamp(.96rem, 1.6vw, 1.24rem); }
+.arch-switch { display: flex; gap: .22rem; background: #11273d; border: 1px solid #6789aa; border-radius: .65rem; padding: .22rem; }
+.arch-switch button { min-height: 2.35rem; padding: .24rem .65rem; border: 1px solid transparent; border-radius: .42rem; color: #edf7ff; background: transparent; font-weight: 800; }
+.arch-switch button[aria-pressed='true'] { background: var(--arch-gold); color: var(--arch-ink); }
+.arch-board { width: min(100%, 75rem); margin: 0 auto; padding: clamp(.65rem, 1.7vw, 1.4rem); border: 1px solid #b2cbdd; border-radius: 1rem; background: #eff7fc; color: var(--arch-ink); box-shadow: 0 1rem 2.3rem #07152566; }
+.arch-board img { width: 1.35rem; height: 1.35rem; vertical-align: middle; object-fit: contain; flex: 0 0 auto; }
+.arch-scene[hidden], .arch-board [hidden] { display: none !important; }
+.arch-readout { border-top: 1px solid #bdd1e0; margin-top: .85rem; padding-top: .65rem; }
+.arch-readout p { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .65rem; margin: 0; color: var(--arch-sub); font-size: clamp(.84rem, 1.3vw, 1.08rem); }
+.arch-readout code { color: #12486d; background: #dcecf7; padding: .15rem .4rem; border-radius: .25rem; font-weight: 800; }
+.arch-finish-formula { color: var(--arch-ink); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.sequence { --lane: #8daec5; }
+.sequence-actors, .sequence-lines { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sequence-actors > div { display: grid; grid-template-columns: auto minmax(0, auto); align-items: center; justify-content: center; column-gap: .38rem; text-align: center; min-width: 0; padding: .48rem .3rem; border: 1px solid #a9c1d5; border-radius: .5rem; background: #fff; margin-inline: .32rem; }
+.sequence-actors > div:nth-child(2) { background: #d9ebf7; border-color: #8eafc8; }
+.sequence-actors strong { font-size: clamp(.8rem, 1.4vw, 1.12rem); }
+.sequence-actors small { grid-column: 1 / -1; color: var(--arch-sub); font-size: clamp(.65rem, 1.05vw, .9rem); }
+.sequence-events { position: relative; }
+.sequence-lines { position: absolute; inset: 0; pointer-events: none; }
+.sequence-lines i { justify-self: center; border-left: 1px dashed var(--lane); }
+.sequence-events ol { position: relative; margin: 0; min-height: 13rem; list-style: none; padding: .35rem 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: minmax(2.35rem, auto); align-content: center; }
+.sequence-event { --from: 2; --to: 4; position: relative; display: grid; align-content: center; grid-column-start: var(--from); grid-column-end: var(--to); color: var(--arch-focus); text-align: center; padding: .12rem .2rem .65rem; font-weight: 850; font-size: clamp(.74rem, 1.18vw, 1.06rem); }
+.sequence-event.bc, .sequence-event.cb { --from: 4; --to: 6; }
+.sequence-event.symmetric { --from: 2; --to: 6; }
+.sequence-event > span:not(.sr-only) { width: fit-content; max-width: 100%; justify-self: center; padding-inline: .2rem; background: #eff7fc; }
+.sequence-event::before { content: ''; position: absolute; inset: auto 0 .38rem; border-bottom: 2px solid currentColor; }
+.sequence-event::after, .sequence-event.symmetric > span:not(.sr-only)::after, .arrowline::after { content: ''; position: absolute; right: .05rem; bottom: .16rem; width: .5rem; height: .5rem; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.sequence-event.ba::after, .sequence-event.cb::after, .sequence-event.symmetric > span:not(.sr-only)::after { right: auto; left: .05rem; transform: rotate(-135deg); }
+.sequence-local { justify-self: center; align-self: center; border: 1px solid #96b6ce; border-radius: .35rem; padding: .24rem .4rem; background: #e1eef7; color: #284968; text-align: center; font-weight: 750; font-size: clamp(.68rem, 1.02vw, .9rem); }
+.sequence-local.a { grid-column: 1 / 3; }
+.sequence-local.c { grid-column: 5 / 7; }
+
+.deployment { display: grid; grid-template-columns: minmax(0, .88fr) minmax(3.8rem, .48fr) minmax(0, 2.25fr); grid-template-areas: 'browser https assets' 'browser wss cloud'; gap: .75rem .35rem; }
+.deployment-browser { grid-area: browser; display: grid; align-content: center; gap: .35rem; }
+.deployment-assets { grid-area: assets; }
+.deployment-link.https { grid-area: https; }
+.deployment-link.wss { grid-area: wss; }
+.deployment-cloud { grid-area: cloud; padding: .7rem; border: 1px solid #88acc7; border-radius: .75rem; background: #dbeef9; }
+.deployment-cloud-title { display: flex; align-items: center; gap: .4rem; margin-bottom: .45rem; }
+.deployment-vm { border: 1px dashed #729ab8; border-radius: .52rem; background: #eaf4fa; padding: .55rem; }
+.deployment-services { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1fr); gap: .15rem; margin-top: .36rem; }
+.deployment-node { min-width: 0; padding: clamp(.4rem, 1.15vw, .95rem); border: 1px solid #a7c1d5; border-radius: .55rem; background: #fff; }
+.deployment-name { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; font-size: clamp(.87rem, 1.55vw, 1.25rem); }
+.deployment-label, .deployment-node small, .deployment-link small { color: var(--arch-sub); font-size: clamp(.66rem, 1.05vw, .87rem); }
+.deployment-label { font-weight: 850; }
+.deployment-link { align-self: center; min-width: 0; display: grid; gap: .25rem; text-align: center; color: #60809a; font-size: clamp(.64rem, 1vw, .88rem); }
+.deployment-link code { overflow-wrap: anywhere; }
+.arrowline { display: block; position: relative; height: 2px; background: currentColor; }
+.arrowline::after { bottom: -.22rem; }
+.https .arrowline::after { right: auto; left: .05rem; transform: rotate(-135deg); }
+[data-active='assets'] .https, [data-active='messages'] :is(.wss, .local) { color: var(--arch-focus); }
+[data-active='assets'] .deployment-assets, [data-active='messages'] .deployment-cloud { outline: 2px solid #5687ab; outline-offset: 1px; }
+.deployment-screen { width: 100%; aspect-ratio: 16 / 9; max-height: 9rem; background: url('media/salida.webp') center / cover #bed1e1; border-radius: .35rem; border: 1px solid #b0c9da; }
+@media (max-width: 650px) {
+  .arch-scene { --slide-pad: 1rem; }
+  .sequence-actors > div { margin-inline: .08rem; column-gap: .18rem; }
+  .sequence-actors img { width: 1rem; height: 1rem; }
+  .sequence-events ol { min-height: 11.25rem; }
+  .sequence-event { padding-inline: .1rem; }
+  .deployment { grid-template-columns: minmax(0, 1fr) minmax(2.65rem, .37fr) minmax(0, 1fr); grid-template-areas: 'browser https assets' 'wss wss wss' 'cloud cloud cloud'; gap: .42rem .21rem; }
+  .deployment-browser { gap: .18rem; }
+  .deployment-link.wss { justify-self: center; }
+  .deployment-link.wss .arrowline { margin: 0 auto; height: .7rem; width: 2px; }
+  .deployment-link.wss .arrowline::after { transform: rotate(135deg); right: -.19rem; bottom: 0; }
+}
+.sequence-events ol > :nth-child(1) { grid-row: 1; }
+.sequence-events ol > :nth-child(2) { grid-row: 2; }
+.sequence-events ol > :nth-child(3) { grid-row: 3; }
+.sequence-events ol > :nth-child(4) { grid-row: 4; }
+.sequence-events ol > :nth-child(5) { grid-row: 5; }
+@media (max-width: 375px) {
+  .sequence { overflow: hidden; }
+  .sequence-actors > div { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .sequence-event, .sequence-local { overflow-wrap: anywhere; }
+}
+  </style>
+  <script type="module" src="slides.js?v=diagrama-3"></script>
 </head>
 <body>
   <a class="skip" href="#contenido">Ir a la diapositiva</a>
@@ -228,26 +322,32 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
         </div>
       </header>
       <div class="arch-board enter" data-routes data-active="start">
-        <div class="room-map" aria-label="La sala conecta al anfitrión y a los demás corredores a través del broker MQTT">
-          <div class="room-static arch-node"><img src="media/logos/github.svg" alt=""><strong>GitHub Pages</strong><span>Entrega el juego a todos</span></div>
-          <div class="room-loader" aria-hidden="true"><span>HTTPS</span></div>
-          <article class="room-host arch-node arch-runner">
-            <header><img src="media/logos/playcanvas.svg" alt=""><span>Navegador A</span></header>
-            <h3>Anfitrión</h3>
-            <p>Coordina la salida y publica la clasificación.</p>
-          </article>
-          <div class="room-host-wire arch-wire" aria-hidden="true"><span>WSS</span><i></i></div>
-          <article class="room-relay arch-node">
-            <header><img src="media/logos/googlecloud.svg" alt=""><span>Google Cloud</span></header>
-            <h3>Broker de la sala</h3>
-            <div class="room-relay-chain"><span>Caddy</span><b aria-hidden="true">↔</b><span>Mosquitto</span></div>
-          </article>
-          <div class="room-peer-wire arch-wire" aria-hidden="true"><span>WSS</span><i></i></div>
-          <article class="room-peer arch-node arch-runner">
-            <header><img src="media/logos/playcanvas.svg" alt=""><span>Navegadores B…N</span></header>
-            <h3>Corredores</h3>
-            <p>Generan la pista y publican su estado.</p>
-          </article>
+        <div class="sequence" aria-label="Secuencia de mensajes entre anfitrión, broker y corredores. El tiempo avanza hacia abajo.">
+          <div class="sequence-actors">
+            <div><img src="media/logos/playcanvas.svg" width="22" height="22" alt=""><strong>Anfitrión</strong><small>Navegador A</small></div>
+            <div><img src="media/logos/eclipsemosquitto.svg" width="22" height="22" alt=""><strong>Mosquitto</strong><small>Broker MQTT</small></div>
+            <div><img src="media/logos/playcanvas.svg" width="22" height="22" alt=""><strong>Corredores</strong><small>Navegadores B a N</small></div>
+          </div>
+          <div class="sequence-events">
+            <div class="sequence-lines" aria-hidden="true"><i></i><i></i><i></i></div>
+            <ol data-route-copy="start">
+              <li class="sequence-event ab"><span class="sr-only">Anfitrión a Mosquitto:</span><span>Publica semilla y hora GO</span></li>
+              <li class="sequence-event bc"><span class="sr-only">Mosquitto a corredores:</span><span>Reenvía el inicio</span></li>
+              <li class="sequence-local c">Generan la misma pista</li>
+            </ol>
+            <ol data-route-copy="race" hidden>
+              <li class="sequence-event ab"><span class="sr-only">Anfitrión a Mosquitto:</span><span>Publica su posición</span></li>
+              <li class="sequence-event cb"><span class="sr-only">Corredores a Mosquitto:</span><span>Publican su posición</span></li>
+              <li class="sequence-event symmetric"><span class="sr-only">Mosquitto a ambos:</span><span>Reenvía los estados de los rivales</span></li>
+            </ol>
+            <ol data-route-copy="finish" hidden>
+              <li class="sequence-event cb"><span class="sr-only">Corredores a Mosquitto:</span><span>Reportan su tiempo</span></li>
+              <li class="sequence-event ba"><span class="sr-only">Mosquitto al anfitrión:</span><span>Reenvía el reporte</span></li>
+              <li class="sequence-local a">Valida el tiempo</li>
+              <li class="sequence-event ab"><span class="sr-only">Anfitrión a Mosquitto:</span><span>Publica el resultado</span></li>
+              <li class="sequence-event bc"><span class="sr-only">Mosquitto a corredores:</span><span>Reenvía el resultado</span></li>
+            </ol>
+          </div>
         </div>
         <div class="arch-readout" aria-live="polite">
           <p data-route-copy="start"><code>ctl / snap</code><span>El anfitrión publica la semilla, los ajustes y la hora de salida. Todos preparan la misma pista.</span></p>
@@ -310,22 +410,35 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
         </div>
       </header>
       <div class="arch-board enter" data-routes data-active="messages">
-        <div class="infra-map" aria-label="El navegador recibe recursos de GitHub Pages y conecta con Caddy y Mosquitto en una VM de Google Cloud">
-          <div class="infra-players arch-node arch-runner">
-            <header><img src="../assets/icon.svg" alt=""><span>Dispositivo del jugador</span></header>
-            <h3>Navegador</h3>
-            <div class="infra-screen" aria-hidden="true"></div>
-            <div class="infra-engine"><img src="media/logos/playcanvas.svg" alt="">PlayCanvas</div>
+        <div class="deployment" aria-label="Arquitectura de despliegue. GitHub Pages sirve el navegador. El navegador se comunica con Caddy y Mosquitto dentro de Google Cloud.">
+          <div class="deployment-browser deployment-node">
+            <div class="deployment-label">Dispositivo del jugador</div>
+            <div class="deployment-name"><img src="../assets/icon.svg" width="24" height="24" alt=""><strong>Navegador</strong></div>
+            <div class="deployment-screen" aria-hidden="true"></div>
+            <small>PlayCanvas ejecuta el juego aquí.</small>
           </div>
-          <div class="infra-static-wire arch-wire" aria-hidden="true"><span>HTTPS</span><i></i></div>
-          <div class="infra-static arch-node"><img src="media/logos/github.svg" alt=""><strong>GitHub Pages</strong><span>HTML, JavaScript y recursos</span></div>
-          <div class="infra-wss arch-wire" aria-hidden="true"><span>MQTT sobre WSS</span><i></i></div>
-          <div class="vm-boundary">
-            <div class="vm-heading"><img src="media/logos/googlecloud.svg" alt=""><strong>Google Cloud</strong><span>VM de Compute Engine</span></div>
-            <div class="vm-services">
-              <article class="arch-node"><header><img src="media/logos/caddy.svg" alt=""><span>Entrada pública</span></header><h3>Caddy</h3><p>Termina TLS en el puerto <code>443</code>.</p></article>
-              <div class="vm-loop arch-wire"><span>WebSocket interno</span><i aria-hidden="true"></i><code>127.0.0.1:9001</code></div>
-              <article class="arch-node"><header><img src="media/logos/eclipsemosquitto.svg" alt=""><span>Dentro de la VM</span></header><h3>Mosquitto</h3><p>Distribuye los mensajes por tema.</p></article>
+          <div class="deployment-link https" aria-hidden="true"><strong>HTTPS</strong><span class="arrowline"></span><small>Archivos del juego</small></div>
+          <div class="deployment-assets deployment-node">
+            <div class="deployment-label">Hosting estático</div>
+            <div class="deployment-name"><img src="media/logos/github.svg" width="24" height="24" alt=""><strong>GitHub Pages</strong></div>
+            <small>HTML, JavaScript e imágenes</small>
+          </div>
+          <div class="deployment-link wss" aria-hidden="true"><strong>WSS</strong><span class="arrowline"></span><small>Mensajes MQTT</small></div>
+          <div class="deployment-cloud">
+            <div class="deployment-cloud-title"><img src="media/logos/googlecloud.svg" width="24" height="24" alt=""><strong>Google Cloud</strong></div>
+            <div class="deployment-vm">
+              <div class="deployment-label">VM de Compute Engine</div>
+              <div class="deployment-services">
+                <div class="deployment-node">
+                  <div class="deployment-name"><img src="media/logos/caddy.svg" width="24" height="24" alt=""><strong>Caddy</strong></div>
+                  <small>Entrada pública <code>:443</code></small>
+                </div>
+                <div class="deployment-link local"><strong>WebSocket</strong><span class="arrowline" aria-hidden="true"></span><code>127.0.0.1:9001</code></div>
+                <div class="deployment-node">
+                  <div class="deployment-name"><img src="media/logos/eclipsemosquitto.svg" width="24" height="24" alt=""><strong>Mosquitto</strong></div>
+                  <small>Broker MQTT en loopback</small>
+                </div>
+              </div>
             </div>
           </div>
         </div>

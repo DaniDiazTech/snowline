@@ -414,3 +414,49 @@ dialog::backdrop { background: #0d192abf; backdrop-filter: blur(6px); }
 @media (max-height: 620px) and (min-width: 801px) {
   .inspiration-reference { width: min(100%, calc(78dvh * 16 / 9 - 5rem)); }
 }
+
+/* Keep the older deployment markup legible in tabs holding a cached deck. */
+.vm-heading img { width: 1.35rem; height: 1.35rem; object-fit: contain; }
+.infra-map {
+  grid-template-columns: minmax(0, .85fr) minmax(4.9rem, .42fr) minmax(0, 2.25fr);
+  grid-template-areas: 'players https static' 'players wss cloud'; row-gap: .55rem;
+}
+.infra-players { grid-area: players; align-self: stretch; display: grid; align-content: center; }
+.infra-players > img { width: 2.7rem; height: 2.7rem; margin-bottom: .45rem; }
+.infra-players div img { width: 1.1rem; height: 1.1rem; }
+.infra-static { grid-area: static; display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.infra-static-wire { grid-area: https; }
+.infra-wss { grid-area: wss; }
+.vm-boundary { grid-area: cloud; border: 1px dashed #668ea8; border-radius: .85rem; padding: .6rem; background: #e6f0f5; }
+.vm-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; color: #223c53; margin: 0 0 .55rem; }
+.vm-heading small { margin-left: auto; }
+.vm-services { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .72fr) minmax(0, 1fr); align-items: stretch; }
+.vm-loop { overflow-wrap: anywhere; }
+.vm-services .map-node { background: #f7fbfd; }
+
+@media (max-width: 600px) {
+  .infra-map { grid-template-columns: minmax(0, 1fr) minmax(3rem, .36fr) minmax(0, 1fr); grid-template-areas: 'players https static' 'wss wss wss' 'cloud cloud cloud'; }
+}
+.room-map {
+  grid-template-columns: minmax(0, 1fr) minmax(2rem, .24fr) minmax(0, 1fr) minmax(2rem, .24fr) minmax(0, 1fr);
+  grid-template-areas: '. . static . .' 'loader loader loader loader loader' 'host hostwire relay peerwire peer';
+  align-items: stretch; grid-template-rows: auto 2.3rem auto;
+}
+.room-static { grid-area: static; align-self: end; text-align: center; justify-self: stretch; }
+.room-static small { display: block; margin-top: .15rem; }
+.room-loader { grid-area: loader; display: grid; position: relative; place-items: center; z-index: -1; }
+.room-loader::before { content: ''; position: absolute; inset: 50% 14.5% 0; border: 1px dashed var(--wire); border-bottom: 0; border-radius: .55rem .55rem 0 0; }
+.room-loader::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 50%; border-left: 1px dashed var(--wire); }
+.room-loader span { position: relative; z-index: 1; background: var(--paper); padding: 0 .45rem; font-size: .78rem; font-weight: 800; color: var(--secondary); }
+.room-host { grid-area: host; }
+.room-peer { grid-area: peer; }
+.room-host-wire { grid-area: hostwire; }
+.room-peer-wire { grid-area: peerwire; }
+.room-relay { grid-area: relay; background: #d7e8f3; border-color: #8baac3; }
+.room-relay-chain { display: flex; align-items: center; flex-wrap: wrap; gap: .36rem; margin: .35rem 0; font-weight: 800; font-size: clamp(.8rem, 1.2vw, 1rem); }
+.room-relay-chain span { padding: .18rem .42rem; background: #f4f9fe; border-radius: .25rem; }
+.room-footer {
+  width: min(100%, 84rem); margin: 0 auto; display: flex; flex-wrap: wrap; gap: .25rem 1rem;
+  justify-content: space-between; border-top: 1px solid var(--line); padding-top: .42rem; color: var(--secondary);
+  font-size: clamp(.8rem, 1.13vw, 1.06rem);
+}
