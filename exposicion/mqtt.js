@@ -34,10 +34,36 @@ const messages = {
 const buttons = Array.from(document.querySelectorAll('[data-topic]'));
 const flow = document.querySelector('.mqtt-flow');
 let animation;
+let pauseRace;
+const play = document.querySelector('#mqtt-play');
+const step = document.querySelector('#mqtt-step');
+const monitor = document.querySelector('#mqtt-packets');
+const direction = document.querySelector('#mqtt-direction');
+play.disabled = step.disabled = true;
+
+const screens = document.querySelector('#mqtt-screen-a');
+const observer = new IntersectionObserver((entries) => {
+  if (entries.some((entry) => entry.isIntersecting)) {
+    observer.disconnect();
+    import('./mqtt-race.js').then(({ mountMqttRace }) => {
+      pauseRace = mountMqttRace();
+      play.disabled = step.disabled = false;
+    });
+  }
+});
+observer.observe(screens);
+
 
 for (const button of buttons) {
   button.addEventListener('click', () => {
-    const message = messages[button.dataset.topic];
+    const topic = button.dataset.topic;
+    const message = messages[topic];
+    flow.dataset.activeTopic = topic;
+    const raceTopic = topic === 'state';
+    direction.textContent = raceTopic ? '↔' : '→';
+    play.hidden = step.hidden = !raceTopic;
+    monitor.parentElement.hidden = !raceTopic;
+    if (!raceTopic) pauseRace?.();
     for (const [field, value] of Object.entries(message)) {
       document.querySelector('#mqtt-' + field).textContent = value;
     }

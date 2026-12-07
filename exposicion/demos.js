@@ -11,7 +11,7 @@ const settings = { ...DEFAULT_SETTINGS, startTime: 'day', weather: 'clear' };
 const terrainSeed = document.querySelector('.terrain-seed').dataset.seeds.split(',').map(Number);
 const courses = new Map();
 let selectedTerrainSeed = terrainSeed[0];
-const sky = { top: '#222c48', bottom: '#475778', snow: '#c3d6e6', rock: '#3f5472' };
+const sky = { top: '#192d46', bottom: '#385873', snow: '#c3d6e6', rock: '#365773' };
 const chalk = '#f2f5fa';
 const peach = '#ffbc92';
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -558,7 +558,7 @@ function network(figure, ctx) {
     const pose = smoothing.checked
       ? receiver.sample(remoteTime + receiver.delayMs + receiver.offset, field)
       : samples.findLast((sample) => sample.t <= remoteTime);
-    circle(ctx, pose.x, pose.y, 14, '#151a2d');
+    circle(ctx, pose.x, pose.y, 14, '#121f30');
     circle(ctx, pose.x, pose.y, 9, peach);
     label(ctx, 'Tiempo remoto →', 35, ctx.canvas.height - 24);
     time.value = Math.round(remoteTime) + ' ms';

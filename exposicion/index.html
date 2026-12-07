@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#171c2d">
+  <meta name="theme-color" content="#111b29">
   <meta name="description" content="Una exposición de Computación Visual sobre Snowline, una carrera de snowboard para navegador.">
   <title>Snowline · Computación Visual</title>
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
@@ -20,7 +20,7 @@
   </header>
 
   <main id="contenido" class="deck" tabindex="-1">
-    <section class="slide hero cover" id="portada" data-seconds="60" aria-labelledby="titulo-portada">
+    <section class="slide hero cover" id="portada" data-seconds="30" aria-labelledby="titulo-portada">
       <img class="hero-image" src="media/portada.webp" alt="" fetchpriority="high">
       <div class="hero-copy enter">
         <p class="eyebrow">Computación Visual · Universidad Nacional de Colombia</p>
@@ -30,7 +30,32 @@
       <button class="hero-play enter" type="button" id="preview">▶ Ver el descenso</button>
     </section>
 
-    <section class="slide wide cream" id="comparacion" data-seconds="60" aria-labelledby="titulo-comparacion">
+    <section class="slide split reverse frost game-intro" id="que-es" data-seconds="60" aria-labelledby="titulo-que-es">
+      <div class="copy enter">
+        <h2 id="titulo-que-es">Qué es Snowline</h2>
+        <p>Una carrera de snowboard en el navegador. Baja la montaña y llega primero a la meta.</p>
+        <dl class="game-controls">
+          <div><dt>Un toque</dt><dd>Salta sobre rampas y barrancos.</dd></div>
+          <div><dt>Mantén pulsado</dt><dd>Gira la tabla en el aire.</dd></div>
+        </dl>
+        <p class="detail">Practica con bots o entra con amigos a una sala de hasta 30 jugadores.</p>
+      </div>
+      <figure class="visual intro-picture enter">
+        <img src="media/salida.webp" width="1440" height="840" alt="Un corredor espera en el arco de salida de Snowline al amanecer" loading="lazy">
+        <figcaption>Línea de salida</figcaption>
+      </figure>
+    </section>
+
+    <section class="slide hero inspiration" id="inspiracion" data-seconds="60" aria-labelledby="titulo-inspiracion">
+      <img class="hero-image" src="media/amanecer.webp" alt="" loading="lazy">
+      <div class="copy inspiration-copy enter">
+        <h2 id="titulo-inspiracion">La inspiración</h2>
+        <p>De <em>Alto’s Adventure</em> nos gustaron el descenso con un botón y la forma en que el paisaje cambia mientras avanzas.</p>
+        <p>En Snowline llevamos esa idea a una carrera web. Cada pista se genera a partir de una semilla que comparten todos los corredores.</p>
+      </div>
+    </section>
+
+    <section class="slide wide cream" id="comparacion" data-seconds="45" aria-labelledby="titulo-comparacion">
       <div class="copy enter">
         <h2 id="titulo-comparacion">Antes y después</h2>
         <p>La simulación sigue corriendo mientras cambia el motor gráfico.</p>
@@ -64,9 +89,9 @@
           </div>
         </figure>
         <div class="equations">
-          <p><small>Distancia dentro de la celda</small><span class="formula">t = x − ⌊x⌋</span></p>
-          <p><small>Peso de la mezcla</small><span class="formula">w(t) = 6t⁵ − 15t⁴ + 10t³</span></p>
-          <p><small>Aportes de los extremos</small><span class="formula">N(x) = lerp(g₀t, g₁(t − 1), w)</span></p>
+          <p><small>Distancia dentro de la celda</small><span class="formula" data-tex="t = x - \lfloor x \rfloor"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mi>x</mi><mo>−</mo><mo stretchy="false">⌊</mo><mi>x</mi><mo stretchy="false">⌋</mo></mrow><annotation encoding="application/x-tex">t = x - \lfloor x \rfloor</annotation></semantics></math></span></p>
+          <p><small>Peso de la mezcla</small><span class="formula" data-tex="w(t) = 6t^{5} - 15t^{4} + 10t^{3}"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>w</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><mn>6</mn><msup><mi>t</mi><mn>5</mn></msup><mo>−</mo><mn>15</mn><msup><mi>t</mi><mn>4</mn></msup><mo>+</mo><mn>10</mn><msup><mi>t</mi><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">w(t) = 6t^{5} - 15t^{4} + 10t^{3}</annotation></semantics></math></span></p>
+          <p><small>Aportes de los extremos</small><span class="formula" data-tex="N(x) = \operatorname{lerp}(g_0t,\,g_1(t-1),\,w)"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo>=</mo><mi mathvariant="normal">lerp</mi><mo>⁡</mo><mo stretchy="false">(</mo><msub><mi>g</mi><mn>0</mn></msub><mi>t</mi><mo separator="true">,</mo><mtext> </mtext><msub><mi>g</mi><mn>1</mn></msub><mo stretchy="false">(</mo><mi>t</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mo separator="true">,</mo><mtext> </mtext><mi>w</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">N(x) = \operatorname{lerp}(g_0t,\,g_1(t-1),\,w)</annotation></semantics></math></span></p>
         </div>
       </div>
       <p class="under-note">El peso llega a 0 y a 1 con derivada cero. La curva sigue la tangente al cruzar de celda.</p>
@@ -80,7 +105,7 @@
           <li><strong>Pendiente.</strong> Cada 160 px colocamos un punto de control. Catmull–Rom usa cuatro puntos vecinos para obtener la pendiente entre ellos.</li>
           <li><strong>Altura.</strong> Sumamos el área bajo la pendiente con la regla del trapecio.</li>
         </ol>
-        <p class="formula standalone">hᵢ = hᵢ₋₁ + ½(sᵢ₋₁ + sᵢ) Δx</p>
+        <p class="formula standalone" data-tex="h_i = h_{i-1} + \frac{s_{i-1}+s_i}{2}\,\Delta x"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>h</mi><mi>i</mi></msub><mo>=</mo><msub><mi>h</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><mfrac><mrow><msub><mi>s</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>s</mi><mi>i</mi></msub></mrow><mn>2</mn></mfrac><mtext> </mtext><mi mathvariant="normal">Δ</mi><mi>x</mi></mrow><annotation encoding="application/x-tex">h_i = h_{i-1} + \frac{s_{i-1}+s_i}{2}\,\Delta x</annotation></semantics></math></p>
       </div>
       <figure class="visual diagram enter" data-demo="terrain">
         <canvas width="900" height="470" aria-label="Pendiente y perfil de altura de una pista de Snowline" role="img">Diagrama del terreno</canvas>
@@ -112,7 +137,7 @@
       <p class="under-note">Cada orilla se triangula por separado. Así queda abierto el barranco.</p>
     </section>
 
-    <section class="slide split reverse frost" id="camara" data-seconds="75" aria-labelledby="titulo-camara">
+    <section class="slide split reverse frost" id="camara" data-seconds="60" aria-labelledby="titulo-camara">
       <div class="copy enter">
         <h2 id="titulo-camara">Cámara y capas</h2>
         <p>Las montañas lejanas se mueven menos y se acercan al color del cielo.</p>
@@ -127,7 +152,7 @@
       </figure>
     </section>
 
-    <section class="slide wide dusk" id="luz" data-seconds="60" aria-labelledby="titulo-luz">
+    <section class="slide wide dusk" id="luz" data-seconds="45" aria-labelledby="titulo-luz">
       <div class="copy enter">
         <h2 id="titulo-luz">Luz y clima</h2>
         <p>Mezclamos las paletas en OKLab. La niebla reduce el contraste entre las cordilleras.</p>
@@ -146,7 +171,7 @@
       <div class="copy enter">
         <h2 id="titulo-salto">El salto</h2>
         <p>Pulsa para saltar. Mantén para girar.</p>
-        <p class="detail">La física avanza cada 1/60 s. La imagen mezcla la altura y el ángulo de los dos ticks que rodean el cuadro.</p>
+        <p class="detail">La física avanza con paso fijo <span class="formula inline-math" data-tex="\Delta t = \frac{1}{60}\,\mathrm{s}"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi><mo>=</mo><mfrac><mn>1</mn><mn>60</mn></mfrac><mtext> </mtext><mi mathvariant="normal">s</mi></mrow><annotation encoding="application/x-tex">\Delta t = \frac{1}{60}\,\mathrm{s}</annotation></semantics></math></span>. La imagen mezcla la altura y el ángulo de los dos ticks que rodean el cuadro.</p>
         <pre class="sample"><code>y: lerp(this.prev.y, s.y, a),
 angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
       </div>
@@ -171,7 +196,7 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
         <h2 id="titulo-corredores">Entre corredores</h2>
         <p>Los corredores se pueden atravesar. Cada uno choca con el terreno y los obstáculos.</p>
         <p class="detail">El rival remoto se dibuja como un fantasma interpolado. Su posición puede aportar a la ayuda de alcance, pero el motor no calcula contactos ni empujes entre tablas.</p>
-        <p class="detail">Con 30 corredores habría 435 pares posibles por paso de física.</p>
+        <p class="detail">Con 30 corredores habría <span class="formula inline-math" data-tex="\binom{30}{2} = 435"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mrow><mo fence="true">(</mo><mfrac linethickness="0px"><mn>30</mn><mn>2</mn></mfrac><mo fence="true">)</mo></mrow><mo>=</mo><mn>435</mn></mrow><annotation encoding="application/x-tex">\binom{30}{2} = 435</annotation></semantics></math></span> pares por paso de física.</p>
       </div>
       <figure class="visual diagram enter" data-demo="overlap">
         <canvas width="900" height="470" aria-label="Dos corredores se cruzan sin cambiar de trayectoria. Cada vista simula a su propio corredor." role="img">Cruce de corredores</canvas>
@@ -182,17 +207,31 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
       </figure>
     </section>
 
-    <section class="slide architecture frost" id="sala" data-seconds="80" aria-labelledby="titulo-sala">
+    <section class="slide architecture frost" id="sala" data-seconds="65" aria-labelledby="titulo-sala">
       <div class="copy enter">
         <h2 id="titulo-sala">La sala de carrera</h2>
-        <p>El anfitrión es uno de los navegadores. Coordina la salida y consolida los resultados.</p>
+        <p>El anfitrión coordina la partida desde su navegador. Cada jugador simula su tabla a 60 Hz.</p>
       </div>
-      <div class="flow three enter">
-        <article><span class="step-label">Antes de salir</span><h3>Anfitrión</h3><p>Envía semilla, ajustes y hora de salida. Cada navegador calcula la diferencia con el reloj del anfitrión.</p></article>
-        <article><span class="step-label">Durante la carrera</span><h3>Cada navegador</h3><p>Genera la pista, simula su tabla a 60 Hz y reconstruye la posición de los rivales.</p></article>
-        <article><span class="step-label">En la meta</span><h3>Clasificación</h3><p>El corredor reporta su tiempo en ticks. El anfitrión valida el reporte y lo comparte con la sala.</p></article>
-      </div>
-      <p class="under-note">Tiempo de carrera = ticks × 1/60 s</p>
+      <figure class="room-map topology enter" aria-label="GitHub Pages entrega el juego a ambos navegadores. Los navegadores se comunican mediante Mosquitto en Google Cloud.">
+        <div class="room-static map-node"><img src="media/logos/github.svg" alt=""><strong>GitHub Pages</strong><small>HTML, JavaScript y recursos</small></div>
+        <div class="room-loader"><span>HTTPS · Carga del juego</span></div>
+        <article class="room-host map-node">
+          <img src="media/logos/playcanvas.svg" alt=""><small>Navegador A</small><h3>Anfitrión</h3>
+          <ul><li>Publica semilla, ajustes y hora de salida.</li><li>Valida y comparte la clasificación.</li></ul>
+        </article>
+        <div class="room-host-wire map-wire" aria-hidden="true"><span>WSS</span><b>↔</b></div>
+        <article class="room-relay map-node">
+          <img src="media/logos/googlecloud.svg" alt=""><small>Compute Engine</small><h3>Broker de la sala</h3>
+          <div class="room-relay-chain"><span>Caddy</span><b aria-hidden="true">↔</b><span>Mosquitto</span></div>
+          <p>Reenvía mensajes por tema.</p>
+        </article>
+        <div class="room-peer-wire map-wire" aria-hidden="true"><span>WSS</span><b>↔</b></div>
+        <article class="room-peer map-node">
+          <img src="media/logos/playcanvas.svg" alt=""><small>Navegadores B…N</small><h3>Corredores</h3>
+          <ul><li>Generan la pista y ajustan el reloj.</li><li>Envían su posición y el tiempo en meta.</li></ul>
+        </article>
+      </figure>
+      <div class="room-footer enter"><span><strong>Salida</strong> · Semilla y hora GO</span><span><strong>Carrera</strong> · Estados de cada corredor</span><span><strong>Meta</strong> · <span class="formula inline-math" data-tex="t = n\,\Delta t = \frac{n}{60}\,\mathrm{s}"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mi>n</mi><mtext> </mtext><mi mathvariant="normal">Δ</mi><mi>t</mi><mo>=</mo><mfrac><mi>n</mi><mn>60</mn></mfrac><mtext> </mtext><mi mathvariant="normal">s</mi></mrow><annotation encoding="application/x-tex">t = n\,\Delta t = \frac{n}{60}\,\mathrm{s}</annotation></semantics></math></span></span></div>
     </section>
 
     <section class="slide architecture ink" id="mqtt" data-seconds="100" aria-labelledby="titulo-mqtt">
@@ -206,12 +245,32 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
           <button type="button" data-topic="state" aria-pressed="true">Posición</button>
           <button type="button" data-topic="control" aria-pressed="false">Control</button>
           <button type="button" data-topic="meta" aria-pressed="false">Sala</button>
+          <button type="button" id="mqtt-play">Reproducir</button>
+          <button type="button" id="mqtt-step">Un paquete</button>
         </div>
-        <div class="flow three mqtt-flow" aria-label="Publicador, broker y suscriptores">
-          <article><span class="step-label">Publica</span><h3 id="mqtt-sender">Corredor A</h3><p id="mqtt-payload">Tick, posición, velocidad y otros datos de la pose.</p></article>
-          <article><span class="step-label">Reenvía</span><h3>Mosquitto</h3><code id="mqtt-topic">s/&lt;id&gt;</code><p id="mqtt-policy">QoS 0 · Sin reintento</p></article>
-          <article><span class="step-label">Reciben</span><h3 id="mqtt-receivers">Corredores B y C</h3><code id="mqtt-subscription">s/+</code><p id="mqtt-action">Conservan las muestras recientes e interpolan entre ellas.</p></article>
-        </div>
+        <figure class="mqtt-topology mqtt-flow topology" data-active-topic="state" aria-label="Un publicador envía a Mosquitto. El broker dirige el tema activo a los suscriptores.">
+          <article class="mqtt-origin map-node">
+            <img src="../assets/icon.svg" alt=""><small>Publicador</small>
+            <h3 id="mqtt-sender">Corredor A</h3><canvas class="mqtt-screen" id="mqtt-screen-a" width="316" height="138" aria-label="Pantalla del corredor A"></canvas><p id="mqtt-payload">Tick, posición, velocidad y otros datos de la pose.</p>
+          </article>
+          <div class="mqtt-in map-wire" aria-hidden="true"><span>Publica</span><b id="mqtt-direction">↔</b></div>
+          <article class="mqtt-broker map-node">
+            <img src="media/logos/eclipsemosquitto.svg" alt=""><small>MQTT broker</small><h3>Mosquitto</h3>
+            <ul class="topic-rows" aria-label="Temas de la sala">
+              <li data-topic-row="state"><code>s/&lt;id&gt;</code><span>Posiciones</span></li>
+              <li data-topic-row="control"><code>ctl</code><span>Control</span></li>
+              <li data-topic-row="meta"><code>meta</code><span>Estado de sala</span></li>
+            </ul>
+            <p><code id="mqtt-topic">s/&lt;id&gt;</code> <span id="mqtt-policy">QoS 0 · Sin reintento</span></p>
+          </article>
+          <div class="mqtt-branch" aria-hidden="true"><span></span><i></i><i></i></div>
+          <div class="mqtt-endpoints">
+            <div class="mqtt-client map-node"><img src="../assets/icon.svg" alt=""><strong>Corredor B</strong><small>Publica y se suscribe</small><canvas class="mqtt-screen" id="mqtt-screen-b" width="316" height="138" aria-label="Pantalla del corredor B"></canvas></div>
+            <div class="mqtt-client mqtt-spectator map-node"><img src="../assets/icon.svg" alt=""><strong>Cliente C</strong><small>También suscrito</small></div>
+          </div>
+        </figure>
+        <div class="mqtt-subscribed"><strong id="mqtt-receivers">Corredores B y C</strong><code id="mqtt-subscription">s/+</code><span id="mqtt-action">Conservan las muestras recientes e interpolan entre ellas.</span></div>
+        <p class="mqtt-monitor"><span>Demostración local</span><output id="mqtt-packets">A → Mosquitto → B · B → Mosquitto → A</output></p>
         <p id="mqtt-note" class="under-note" aria-live="polite">Si se pierde una posición, la siguiente actualización toma su lugar.</p>
       </div>
     </section>
@@ -219,22 +278,25 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
     <section class="slide architecture cream" id="gcp" data-seconds="60" aria-labelledby="titulo-gcp">
       <div class="copy enter">
         <h2 id="titulo-gcp">El servidor en GCP</h2>
-        <p>GitHub Pages sirve el juego. Una máquina virtual en Google Cloud mantiene la conexión entre jugadores.</p>
+        <p>El navegador descarga el juego por HTTPS y abre otra conexión para el tráfico multijugador.</p>
       </div>
-      <div class="deploy enter">
-        <article class="hosting">
-          <img src="media/logos/github.svg" alt="">
-          <h3>GitHub Pages</h3><p>Entrega HTML, JavaScript y los recursos del juego al navegador.</p><span class="route-label">HTTPS →</span>
-        </article>
-        <div class="browser-node"><img src="../assets/icon.svg" alt=""><strong>Navegador</strong><small>MQTT sobre WebSocket seguro →</small></div>
-        <div class="cloud">
-          <div class="cloud-title"><img src="media/logos/googlecloud.svg" alt=""><strong>Google Cloud · Compute Engine</strong></div>
-          <div class="cloud-services">
-            <article><img src="media/logos/caddy.svg" alt=""><h3>Caddy</h3><p>Termina TLS en el puerto 443 y pasa el WebSocket a Mosquitto dentro de la VM.</p></article>
-            <article><img src="media/logos/eclipsemosquitto.svg" alt=""><h3>Mosquitto</h3><p>Escucha en la propia VM y distribuye los mensajes de cada sala según el tema.</p></article>
+      <figure class="infra-map topology enter" aria-label="GitHub Pages sirve el juego por HTTPS. El navegador conecta por WSS al puerto 443 de Caddy en una VM de Google Cloud. Caddy conecta con Mosquitto por loopback.">
+        <div class="infra-players map-node">
+          <img src="../assets/icon.svg" alt=""><small>Dispositivo del jugador</small><h3>Navegador</h3>
+          <div><img src="media/logos/playcanvas.svg" alt=""> PlayCanvas</div>
+        </div>
+        <div class="infra-static-wire map-wire" aria-hidden="true"><span>HTTPS · Recursos</span><b>←</b></div>
+        <div class="infra-static map-node"><img src="media/logos/github.svg" alt=""><strong>GitHub Pages</strong><small>Sitio estático</small></div>
+        <div class="infra-wss map-wire" aria-hidden="true"><span>MQTT sobre WSS</span><b>↔</b></div>
+        <div class="vm-boundary">
+          <div class="vm-heading"><img src="media/logos/googlecloud.svg" alt=""><strong>Google Cloud</strong><small>VM · Compute Engine</small></div>
+          <div class="vm-services">
+            <article class="map-node"><img src="media/logos/caddy.svg" alt=""><small>Entrada pública</small><h3>Caddy</h3><p>TLS, puerto <code>443</code></p></article>
+            <div class="vm-loop map-wire" aria-hidden="true"><span>WebSocket interno</span><b>↔</b><code>127.0.0.1:9001</code></div>
+            <article class="map-node"><img src="media/logos/eclipsemosquitto.svg" alt=""><small>Red local de la VM</small><h3>Mosquitto</h3><p>Distribución por tema</p></article>
           </div>
         </div>
-      </div>
+      </figure>
     </section>
 
     <section class="slide wide frost" id="multijugador" data-seconds="75" aria-labelledby="titulo-multijugador">
@@ -252,13 +314,13 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
         <figcaption id="network-status">Con más de 12 jugadores, los envíos bajan de 12 a 6 Hz. La física local sigue a 60 Hz.</figcaption>
       </figure>
       <div class="capacity enter">
-        <p><strong>5.220 entregas/s</strong><br>30 × 29 × 6 en una sala llena</p>
+        <p><strong>5.220 entregas/s</strong><br><span class="formula inline-math" data-tex="30 \cdot 29 \cdot 6"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>30</mn><mo>⋅</mo><mn>29</mn><mo>⋅</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">30 \cdot 29 \cdot 6</annotation></semantics></math></span> en una sala llena</p>
         <p><strong>26.100 de 26.100</strong><br>Entregas en una prueba de 5 segundos</p>
         <p><strong>113 ms, p95</strong><br>Latencia desde el lugar de la prueba</p>
       </div>
     </section>
 
-    <section class="slide film ink" id="demo" data-seconds="60" aria-labelledby="titulo-demo">
+    <section class="slide film ink" id="demo" data-seconds="30" aria-labelledby="titulo-demo">
       <h2 id="titulo-demo" class="enter">Demo</h2>
       <figure class="film-frame enter">
         <video id="descent" controls playsinline preload="metadata" poster="media/demo.webp" aria-label="Clip de Snowline con rampas, saltos y aterrizajes">
