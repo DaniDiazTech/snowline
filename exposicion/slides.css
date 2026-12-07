@@ -162,6 +162,9 @@ dialog::backdrop { background: #151625bf; backdrop-filter: blur(6px); }
 @keyframes arrive { from { opacity: 0; transform: translate(var(--enter-x, 1.4rem), .4rem); } to { opacity: 1; transform: none; } }
 @keyframes panorama { from { opacity: .65; transform: scale(1.035); } to { opacity: 1; transform: scale(1); } }
 .hero { overflow: clip; }
+@media (min-width: 801px) {
+  #titulo-multijugador { font-size: clamp(2.35rem, 4.9vw, 6rem); }
+}
 @media (max-width: 800px) {
   .split { grid-template-columns: minmax(0, 1fr); align-content: center; }
   .copy h2 { font-size: clamp(2.5rem, 8.8vw, 4.5rem); }
