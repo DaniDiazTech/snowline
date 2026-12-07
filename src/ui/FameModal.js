@@ -1,7 +1,7 @@
 /**
  * Hall of fame dialog: recent winners, the fastest per course length, or the top scores.
  */
-import { PLAYER_COLORS } from '../contracts.js';
+import { playerColor } from '../contracts.js';
 import { h, icon } from './dom.js';
 import { ICONS } from './icons.js';
 import { formatTime, relativeTime } from './format.js';
@@ -109,7 +109,7 @@ export class FameModal {
       ...rows.slice(0, 50).map((r, i) =>
         h(
           'li',
-          { class: `fame__row ${ranked && i < 3 ? `is-top is-top-${i + 1}` : ''}`, 'data-testid': 'fame-row', style: { '--c': PLAYER_COLORS[r.colorIndex] || PLAYER_COLORS[0], '--i': Math.min(i, 12) } },
+          { class: `fame__row ${ranked && i < 3 ? `is-top is-top-${i + 1}` : ''}`, 'data-testid': 'fame-row', style: { '--c': playerColor(r.colorIndex), '--i': Math.min(i, 12) } },
           h('span', { class: 'fame__rank' }, ranked ? String(i + 1) : ''),
           h('span', { class: 'avatar avatar--sm' }, h('span', { class: 'avatar__scarf' })),
           h(

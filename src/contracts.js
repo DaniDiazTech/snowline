@@ -25,7 +25,14 @@ export const PX_PER_M = 24;
 export const COUNTDOWN_MS = 4000;
 /** How often the local rider's NetState is broadcast. */
 export const NET_SEND_HZ = 12;
-export const MAX_PLAYERS = 12;
+/**
+ * Above CROWDED_PLAYERS humans in a race every client broadcasts at NET_SEND_HZ_CROWDED instead: broker
+ * load grows with n·(n−1)·Hz, so halving the rate keeps a 30-rider room near 5 k msgs/s. Ghosts adapt
+ * their playback delay to the sample spacing they see (src/core/Ghost.js), so nothing else changes.
+ */
+export const NET_SEND_HZ_CROWDED = 6;
+export const CROWDED_PLAYERS = 12;
+export const MAX_PLAYERS = 30;
 
 /** @enum {string} Rider modes. Order matters: index is used on the wire. */
 export const RiderMode = Object.freeze({
@@ -89,11 +96,35 @@ export const COURSE_LENGTHS = Object.freeze({ sprint: 1400, classic: 2400, marat
 export const WEATHERS = Object.freeze(['auto', 'clear', 'snow', 'storm', 'fog']);
 export const START_TIMES = Object.freeze(['auto', 'dawn', 'day', 'golden', 'dusk', 'night']);
 
-/** Rider colours players pick from (scarf + accent). Index is sent on the wire. */
+/** Rider colours players pick from (scarf + accent). */
 export const PLAYER_COLORS = Object.freeze([
   '#e8553d', '#f2a03d', '#f4d35e', '#7bc950', '#2ec4b6', '#3d9be9',
   '#6c63ff', '#b565d9', '#ef6aa8', '#f7f3e8', '#8d6e63', '#37474f',
 ]);
+/** Scarf patterns. With 12 colours they give COLOR_SLOTS unique looks (≥ MAX_PLAYERS). */
+export const SCARF_PATTERNS = Object.freeze(['solid', 'stripes', 'dots']);
+export const COLOR_SLOTS = PLAYER_COLORS.length * SCARF_PATTERNS.length;
+
+/*
+ * A player's `colorIndex` (sent on the wire, unique per connected player) is a slot in 0..COLOR_SLOTS-1:
+ *   colour  = PLAYER_COLORS[colorIndex % 12]      pattern = SCARF_PATTERNS[floor(colorIndex / 12)]
+ * so slots 0-11 are the original solid colours (old saved profiles and hall-of-fame rows stay valid).
+ */
+/** @param {number} colorIndex @returns {string} hex colour */
+export function playerColor(colorIndex) {
+  const n = PLAYER_COLORS.length;
+  return PLAYER_COLORS[(((colorIndex | 0) % n) + n) % n];
+}
+/** @param {number} colorIndex @returns {'solid'|'stripes'|'dots'} */
+export function scarfPattern(colorIndex) {
+  const p = Math.floor((colorIndex | 0) / PLAYER_COLORS.length);
+  return SCARF_PATTERNS[p] || 'solid';
+}
+/** @returns {number} the slot of colour `hue` (0..11) with pattern index `pattern` (0..2) */
+export function colorSlot(hue, pattern) {
+  const n = PLAYER_COLORS.length;
+  return (((hue | 0) % n) + n) % n + n * Math.min(SCARF_PATTERNS.length - 1, Math.max(0, pattern | 0));
+}
 
 /**
  * @typedef {Object} RaceSettings  Chosen by the host in the lobby; part of the start message.
@@ -249,6 +280,7 @@ export const DEFAULT_SETTINGS = Object.freeze({ length: 'classic', weather: 'aut
  * @property {string} id
  * @property {string} name
  * @property {string} color       hex from PLAYER_COLORS
+ * @property {'solid'|'stripes'|'dots'} [pattern]  scarf pattern (default solid)
  * @property {boolean} isLocal
  * @property {number} x
  * @property {number} y
@@ -319,7 +351,7 @@ export const DEFAULT_SETTINGS = Object.freeze({ length: 'classic', weather: 'aut
  * @typedef {Object} PlayerInfo
  * @property {string} id          random per-session id
  * @property {string} name        1..14 chars
- * @property {number} colorIndex  index into PLAYER_COLORS
+ * @property {number} colorIndex  colour slot 0..COLOR_SLOTS-1 (see playerColor / scarfPattern)
  * @property {boolean} isHost
  * @property {boolean} connected
  * @property {boolean} ready      in the lobby view (false while still watching results)

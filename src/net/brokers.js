@@ -20,6 +20,10 @@
 
 /** @type {ReadonlyArray<Broker>} */
 export const BROKERS = Object.freeze([
+  // Our own Mosquitto on GCP (project snowline-mqtt-84rhg, e2-micro us-central1-c, static IP 35.209.53.43),
+  // behind Caddy on 443 with a Let's Encrypt certificate for the sslip.io name. Ranked first: rooms are
+  // created here whenever it answers; the public brokers below stay as automatic fallback.
+  Object.freeze({ id: 'snowline-gcp', url: 'wss://35-209-53-43.sslip.io', port: 443 }),
   Object.freeze({ id: 'shiftr', url: 'wss://public.cloud.shiftr.io', username: 'public', password: 'public', port: 443 }),
   Object.freeze({ id: 'mosquitto', url: 'wss://test.mosquitto.org:8081', port: 8081 }),
   Object.freeze({ id: 'hivemq', url: 'wss://broker.hivemq.com:8884/mqtt', port: 8884 }),

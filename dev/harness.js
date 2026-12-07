@@ -30,6 +30,7 @@
  *   mock=1        force the mock course/rider
  *   perf=1        frame-time overlay (also exposed as window.__perf)
  *   camzoom=<k>  extra camera magnification (close-ups of the rider)
+ *   slot=<0..35>  local rider's colour slot (colour × scarf pattern); ghosts cycle through the patterns
  *   reduced=1     calm mode (renderer.setReducedEffects)
  *   quality=auto|high|medium|low   renderer quality (frozen shots default to high)
  *   dpr=<n>       pixel density (default devicePixelRatio, max 2)
@@ -38,7 +39,7 @@ import { Renderer } from '../src/render/Renderer.js';
 import { surfaceY } from '../src/render/TerrainRenderer.js';
 import { generateMockCourse } from './mockCourse.js';
 import { MockRider } from './mockRider.js';
-import { DEFAULT_SETTINGS, PLAYER_COLORS, RiderMode, TICK_MS, TICK_DT, SimEvent, FeatureType } from '../src/contracts.js';
+import { DEFAULT_SETTINGS, PLAYER_COLORS, playerColor, scarfPattern, SCARF_PATTERNS, RiderMode, TICK_MS, TICK_DT, SimEvent, FeatureType } from '../src/contracts.js';
 
 const Q = new URLSearchParams(location.search);
 const num = (k, d) => (Q.has(k) ? Number(Q.get(k)) : d);
@@ -68,7 +69,8 @@ function viewOf(state, id, i, isLocal) {
   return {
     id,
     name: isLocal ? 'YOU' : NAMES[i % NAMES.length],
-    color: PLAYER_COLORS[isLocal ? 0 : (i * 5 + 3) % PLAYER_COLORS.length],
+    color: isLocal ? playerColor(Number(Q.get('slot')) || 0) : PLAYER_COLORS[(i * 5 + 3) % PLAYER_COLORS.length],
+    pattern: isLocal ? scarfPattern(Number(Q.get('slot')) || 0) : SCARF_PATTERNS[i % SCARF_PATTERNS.length],
     isLocal,
     x: state.x,
     y: state.y,

@@ -10,7 +10,7 @@
  * Also owns the player's preferences (graphics quality, volume, reduced effects), the first-run
  * how-to and contextual hints, rejoin-after-refresh, the leave/unload guards and the screen wake lock.
  */
-import { COUNTDOWN_MS, DEFAULT_SETTINGS, FeatureType, NET_SEND_HZ, PLAYER_COLORS, PX_PER_M, Phase, RiderMode, SimEvent, TICK_MS } from '../contracts.js';
+import { COUNTDOWN_MS, CROWDED_PLAYERS, DEFAULT_SETTINGS, FeatureType, NET_SEND_HZ, NET_SEND_HZ_CROWDED, PLAYER_COLORS, playerColor, PX_PER_M, Phase, RiderMode, SimEvent, TICK_MS } from '../contracts.js';
 import { randomSeed } from '../math/random.js';
 import { generateCourse } from '../world/Course.js';
 import { Room } from '../net/Room.js';
@@ -31,6 +31,8 @@ const HINT_GAP_MS = 3500;
 /** Backdrop frame interval when it may be throttled (≈ 30 fps). */
 const BACKDROP_FRAME_MS = 1000 / 30 - 2;
 const NET_SEND_MS = 1000 / NET_SEND_HZ;
+/** Start-line spacing is compressed above this many riders so the last slot stays near the gate. */
+const FULL_GRID_SLOTS = 12;
 /** Practice runs end this long after the player finishes, even if bots are still out. */
 const PRACTICE_GRACE_MS = 8000;
 const PRACTICE_SETTINGS = Object.freeze({ ...DEFAULT_SETTINGS, bots: 3 });
@@ -575,7 +577,7 @@ export class Game {
       const fin = sp.finished.get(p.id);
       const x = sp.xs.get(p.id);
       const progress = fin !== undefined ? 1 : x === undefined ? 0 : Math.max(0, Math.min(1, (x - sp.startX) / sp.length));
-      rows.push({ id: p.id, name: p.name, color: PLAYER_COLORS[p.colorIndex] ?? PLAYER_COLORS[0], progress, finished: fin !== undefined, timeMs: fin ?? -1 });
+      rows.push({ id: p.id, name: p.name, color: playerColor(p.colorIndex), progress, finished: fin !== undefined, timeMs: fin ?? -1 });
     }
     rows.sort((a, b) => (a.finished && b.finished ? a.timeMs - b.timeMs : b.progress - a.progress));
     return rows;
@@ -694,7 +696,10 @@ export class Game {
     this.phase = Phase.COUNTDOWN;
     // Start-line slots: everyone lines up behind the gate in a stable order.
     const ids = [race.local.id, ...race.remotes.keys(), ...race.bots.map((b) => b.id)].sort();
-    this.slots = new Map(ids.map((id, i) => [id, i]));
+    const slotStep = Math.min(1, FULL_GRID_SLOTS / ids.length); // 30 riders fit in the length of 12
+    this.slots = new Map(ids.map((id, i) => [id, i * slotStep]));
+    // Crowded rooms broadcast at half rate (see NET_SEND_HZ_CROWDED in contracts.js).
+    this.sendMs = 1 + race.remotes.size > CROWDED_PLAYERS ? 1000 / NET_SEND_HZ_CROWDED : NET_SEND_MS;
     this.renderer.setCourse(race.course);
     this.ui.resetRace();
     this.ui.setRiderColor?.(race.local.colorIndex);
@@ -965,8 +970,9 @@ export class Game {
     for (const report of race.drainBotFinishes()) room?.reportFinish(report);
 
     // Network: latest state, 12 times a second (also on the start line, so ghosts line up).
-    if (room && now - this.lastSendMs >= NET_SEND_MS) {
-      this.lastSendMs = now - this.lastSendMs > 2 * NET_SEND_MS ? now : this.lastSendMs + NET_SEND_MS;
+    const sendMs = this.sendMs || NET_SEND_MS;
+    if (room && now - this.lastSendMs >= sendMs) {
+      this.lastSendMs = now - this.lastSendMs > 2 * sendMs ? now : this.lastSendMs + sendMs;
       room.sendState(race.netState());
     }
 
@@ -1118,7 +1124,7 @@ export class Game {
         const v = fn(r);
         if (Number.isFinite(v) && v >= min && (!top || v > top.v)) top = { r, v };
       }
-      if (top) awards.push({ key, label, name: top.r.name, color: PLAYER_COLORS[top.r.colorIndex] ?? PLAYER_COLORS[0], value: fmt(top.v) });
+      if (top) awards.push({ key, label, name: top.r.name, color: playerColor(top.r.colorIndex), value: fmt(top.v) });
     };
     // points are their own contest next to the finishing time: the style winner gets the first chip
     best('score', (r) => r.stats?.score, 'Top score', (v) => `${Math.round(v).toLocaleString('en-US')} pts`);
@@ -1130,7 +1136,7 @@ export class Game {
     if (finishers.length > 1) {
       const fewest = Math.min(...finishers.map((r) => r.stats.crashes ?? 0));
       const clean = finishers.filter((r) => (r.stats.crashes ?? 0) === fewest);
-      if (clean.length === 1) awards.push({ key: 'clean', label: 'Cleanest run', name: clean[0].name, color: PLAYER_COLORS[clean[0].colorIndex] ?? PLAYER_COLORS[0], value: fewest ? `${fewest} crash${fewest === 1 ? '' : 'es'}` : 'no crashes' });
+      if (clean.length === 1) awards.push({ key: 'clean', label: 'Cleanest run', name: clean[0].name, color: playerColor(clean[0].colorIndex), value: fewest ? `${fewest} crash${fewest === 1 ? '' : 'es'}` : 'no crashes' });
     }
     let journey = '';
     if (race) {
@@ -1139,7 +1145,7 @@ export class Game {
         const p = race.positions.get(this.practice && r.id === 'local' ? race.local.id : r.id);
         if (p && r.timeMs >= 0 && p.worst - (i + 1) >= 2 && (!come || p.worst - (i + 1) > come.v)) come = { r, v: p.worst - (i + 1) };
       });
-      if (come) awards.push({ key: 'comeback', label: 'Comeback', name: come.r.name, color: PLAYER_COLORS[come.r.colorIndex] ?? PLAYER_COLORS[0], value: `+${come.v} places` });
+      if (come) awards.push({ key: 'comeback', label: 'Comeback', name: come.r.name, color: playerColor(come.r.colorIndex), value: `+${come.v} places` });
       const mine = race.positions.get(race.local.id);
       const finalPlace = ranking.findIndex((r) => r.id === race.local.id) + 1;
       if (mine && finalPlace > 0) journey = `Started ${ordinal(mine.start)} · peaked ${ordinal(mine.best)} · finished ${ordinal(finalPlace)}`;

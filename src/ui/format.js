@@ -1,6 +1,7 @@
 /**
  * Small formatting helpers shared by the UI views (pure, no DOM).
  */
+import { playerColor } from '../contracts.js';
 
 /** 94523 → "1:34.52" (m:ss.cc). Negative / non-finite → "—". */
 export function formatTime(ms) {
@@ -44,4 +45,17 @@ export function relativeTime(at, now = Date.now()) {
 /** "https://a.b/c?room=X" → "a.b/c?room=X" (for display only). */
 export function prettyUrl(url) {
   return String(url || '').replace(/^https?:\/\//, '');
+}
+
+/**
+ * Ink for the scarf pattern drawn over a player's colour: light on dark colours, dark on light ones
+ * (yellow, cream, orange), mirroring RiderRenderer.drawScarfPattern.
+ * @param {number} colorIndex  colour slot (only the colour part matters)
+ */
+export function patternInk(colorIndex) {
+  const hexc = playerColor(colorIndex);
+  const r = parseInt(hexc.slice(1, 3), 16);
+  const g = parseInt(hexc.slice(3, 5), 16);
+  const b = parseInt(hexc.slice(5, 7), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 ? 'rgba(28, 32, 46, 0.5)' : 'rgba(255, 255, 255, 0.75)';
 }

@@ -14,7 +14,7 @@
  *   add(record): Promise<'remote'|'local'>   // never rejects (additive: resolves to where it landed)
  *   list(limit=50): Promise<WinnerRecord[]>  // remote ∪ local, de-duplicated on room+at, newest first
  */
-import { PLAYER_COLORS, COURSE_LENGTHS } from '../contracts.js';
+import { COLOR_SLOTS, COURSE_LENGTHS, MAX_PLAYERS } from '../contracts.js';
 
 export const WINNERS_ENDPOINT = 'https://textdb.dev/api/data/';
 /** Production key. Tests must pass their own key. */
@@ -41,10 +41,10 @@ export function sanitizeRecord(r) {
   const room = cleanText(r.room, 8).toUpperCase().replace(/[^A-Z0-9]/g, '');
   return {
     name,
-    colorIndex: Number.isInteger(r.colorIndex) && r.colorIndex >= 0 && r.colorIndex < PLAYER_COLORS.length ? r.colorIndex : 0,
+    colorIndex: Number.isInteger(r.colorIndex) && r.colorIndex >= 0 && r.colorIndex < COLOR_SLOTS ? r.colorIndex : 0,
     timeMs: Math.round(r.timeMs * 10) / 10,
     length: r.length,
-    players: Number.isInteger(r.players) ? clamp(r.players, 1, 32) : 1,
+    players: Number.isInteger(r.players) ? clamp(r.players, 1, MAX_PLAYERS + 6) : 1,
     score: fin(r.score) ? Math.round(clamp(r.score, 0, 1e9)) : 0,
     best: sanitizeBest(r.best),
     room,
@@ -59,7 +59,7 @@ function sanitizeBest(b) {
   if (!name || !fin(b.score)) return undefined;
   return {
     name,
-    colorIndex: Number.isInteger(b.colorIndex) && b.colorIndex >= 0 && b.colorIndex < PLAYER_COLORS.length ? b.colorIndex : 0,
+    colorIndex: Number.isInteger(b.colorIndex) && b.colorIndex >= 0 && b.colorIndex < COLOR_SLOTS ? b.colorIndex : 0,
     score: Math.round(clamp(b.score, 0, 1e9)),
   };
 }

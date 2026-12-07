@@ -35,7 +35,7 @@
  * (live start, rematch from results, reconnect / hello during the countdown — a roster player who
  * (re)appears during the countdown is added to the race).
  */
-import { Phase, MAX_PLAYERS, COUNTDOWN_MS, DEFAULT_SETTINGS, PLAYER_COLORS, COURSE_LENGTHS, WEATHERS, START_TIMES } from '../contracts.js';
+import { Phase, MAX_PLAYERS, COUNTDOWN_MS, DEFAULT_SETTINGS, COLOR_SLOTS, COURSE_LENGTHS, WEATHERS, START_TIMES } from '../contracts.js';
 import { Emitter } from './emitter.js';
 import { ClockSync, systemClock } from './clock.js';
 import { MqttTransport, LoopbackTransport, LoopbackHub } from './Transport.js';
@@ -62,6 +62,8 @@ export const NET_TIMING = Object.freeze({
 
 const NAME_MAX = 14;
 const ID_RE = /^[A-Za-z0-9_-]{4,24}$/;
+/** humans + bots (RaceSettings.bots ≤ 6): the most rows a ranking or finish list can have */
+const MAX_RIDERS = MAX_PLAYERS + 6;
 const BOT_RE = /^bot:[A-Za-z0-9_-]{1,16}$/;
 const PHASES = new Set(Object.values(Phase));
 const STAT_KEYS = ['score', 'bestCombo', 'flips', 'grindPx', 'crashes', 'coins', 'topSpeed'];
@@ -83,7 +85,7 @@ export function sanitizeName(raw) {
 }
 
 function sanitizeColor(c) {
-  return Number.isInteger(c) && c >= 0 && c < PLAYER_COLORS.length ? c : 0;
+  return Number.isInteger(c) && c >= 0 && c < COLOR_SLOTS ? c : 0;
 }
 
 /** @returns {import('../contracts.js').RaceSettings|null} */
@@ -136,7 +138,7 @@ function sanitizeReport(r) {
 function sanitizeResults(res) {
   if (!isObj(res) || !Number.isInteger(res.raceId) || !Number.isInteger(res.seed) || !Array.isArray(res.ranking)) return null;
   const settings = sanitizeSettings(res.settings);
-  if (!settings || res.ranking.length > 32) return null;
+  if (!settings || res.ranking.length > MAX_RIDERS) return null;
   const ranking = [];
   for (const r of res.ranking) {
     const c = sanitizeReport(r);
@@ -838,7 +840,7 @@ export class Room {
       const rs = sanitizeSettings(r.s);
       if (!rs || !r.ids.every((id) => typeof id === 'string' && ID_RE.test(id))) return;
       const fins = [];
-      if (Array.isArray(r.fin) && r.fin.length <= 32) {
+      if (Array.isArray(r.fin) && r.fin.length <= MAX_RIDERS) {
         for (const x of r.fin) {
           const c = sanitizeReport(x);
           if (c && c.timeMs >= 0) fins.push(c);
@@ -979,10 +981,13 @@ export class Room {
     return name;
   }
 
-  /** Lowest free colour starting from the requested one (wrapping); "free" = not used by another connected player. */
+  /**
+   * Lowest free colour slot starting from the requested one (wrapping); "free" = not used by another
+   * connected player. Slots run through the 12 solid colours first, then stripes, then dots.
+   */
   _assignColor(id, requested) {
     const taken = new Set(this._roster.filter((p) => p.id !== id && p.connected).map((p) => p.colorIndex));
-    const n = PLAYER_COLORS.length;
+    const n = COLOR_SLOTS;
     for (let k = 0; k < n; k++) {
       const c = (requested + k) % n;
       if (!taken.has(c)) return c;

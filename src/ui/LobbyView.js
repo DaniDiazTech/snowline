@@ -2,7 +2,8 @@
  * Lobby: giant room code, share link + QR, live roster, race settings, start.
  * setLobby() is idempotent and diffed, so it can be called on every change.
  */
-import { COURSE_LENGTHS, MAX_PLAYERS, PLAYER_COLORS, START_TIMES, WEATHERS } from '../contracts.js';
+import { COURSE_LENGTHS, MAX_PLAYERS, PLAYER_COLORS, SCARF_PATTERNS, colorSlot, playerColor, scarfPattern, START_TIMES, WEATHERS } from '../contracts.js';
+import { patternInk } from './format.js';
 import { h, icon, replay } from './dom.js';
 import { ICONS } from './icons.js';
 import { formatTime, prettyUrl } from './format.js';
@@ -17,6 +18,8 @@ export const COURSE_META = {
 const TIME_LABELS = { auto: 'Auto', dawn: 'Dawn', day: 'Day', golden: 'Golden', dusk: 'Dusk', night: 'Night' };
 const WEATHER_LABELS = { auto: 'Auto', clear: 'Clear', snow: 'Snow', storm: 'Storm', fog: 'Fog' };
 const MAX_BOTS = 6;
+
+const PATTERN_LABELS = { solid: 'Solid', stripes: 'Stripes', dots: 'Dots' };
 
 export class LobbyView {
   constructor(handlers) {
@@ -50,7 +53,7 @@ export class LobbyView {
       h('div', { class: 'qr-wrap' }, this.qrEl, h('p', { class: 'qr-caption' }, h('span', { class: 'eyebrow' }, 'Scan to join'), h('span', {}, 'Point a phone camera here.')))
     );
 
-    // --- your scarf colour (taken colours are locked) ---
+    // --- your scarf: colour × pattern (a colour+pattern combination someone else wears is locked) ---
     this.swatches = PLAYER_COLORS.map((color, i) =>
       h(
         'button',
@@ -60,14 +63,34 @@ export class LobbyView {
           role: 'radio',
           'aria-checked': 'false',
           'aria-label': `Colour ${i + 1}`,
-          style: { '--c': color },
+          style: { '--c': color, '--pat-ink': patternInk(i) },
           'data-testid': `lobby-swatch-${i}`,
-          onclick: () => this.handlers.onProfileChange?.({ name: this.view?.selfName ?? '', colorIndex: i }),
+          onclick: () => this._pickScarf(i, null),
         },
         h('span', { class: 'swatch__lock', 'aria-hidden': 'true' })
       )
     );
-    this.swatchRow = h('div', { class: 'lobby__scarf' }, h('span', { class: 'setting__label' }, 'Your scarf'), h('div', { class: 'swatches swatches--small', role: 'radiogroup', 'aria-label': 'Scarf colour' }, this.swatches));
+    this.patternBtns = SCARF_PATTERNS.map((pat, p) =>
+      h(
+        'button',
+        {
+          class: 'pattern-btn',
+          type: 'button',
+          role: 'radio',
+          'aria-checked': 'false',
+          'data-testid': `lobby-pattern-${pat}`,
+          onclick: () => this._pickScarf(null, p),
+        },
+        h('span', { class: `pattern-btn__chip pat-${pat}`, 'aria-hidden': 'true' }),
+        h('span', {}, PATTERN_LABELS[pat])
+      )
+    );
+    this.swatchRow = h(
+      'div',
+      { class: 'lobby__scarf-block' },
+      h('div', { class: 'lobby__scarf' }, h('span', { class: 'setting__label' }, 'Your scarf'), h('div', { class: 'swatches swatches--small', role: 'radiogroup', 'aria-label': 'Scarf colour' }, this.swatches)),
+      h('div', { class: 'lobby__scarf' }, h('span', { class: 'setting__label' }, 'Pattern'), h('div', { class: 'patterns', role: 'radiogroup', 'aria-label': 'Scarf pattern' }, this.patternBtns))
+    );
 
     // --- roster ---
     this.countEl = h('span', { class: 'count', 'data-testid': 'player-count' });
@@ -239,14 +262,36 @@ export class LobbyView {
     const mine = me ? me.colorIndex : -1;
     const taken = new Set(view.takenColors ?? players.filter((p) => p.id !== view.selfId && p.connected !== false).map((p) => p.colorIndex));
     this.view.selfName = me?.name ?? '';
+    const n = PLAYER_COLORS.length;
+    const hue = mine >= 0 ? mine % n : -1;
+    const pat = mine >= 0 ? Math.floor(mine / n) : 0;
+    this.myHue = Math.max(0, hue);
+    this.myPattern = pat;
     this.swatches.forEach((b, i) => {
-      const isMine = i === mine;
-      const locked = taken.has(i) && !isMine;
+      const isMine = i === hue;
+      const locked = taken.has(colorSlot(i, pat)) && !isMine;
       b.setAttribute('aria-checked', String(isMine));
       b.disabled = locked;
       b.classList.toggle('is-taken', locked);
+      for (const name of SCARF_PATTERNS) b.classList.toggle(`pat-${name}`, name === SCARF_PATTERNS[pat]);
       b.title = locked ? 'Taken' : '';
     });
+    this.patternBtns.forEach((b, p) => {
+      const isMine = p === pat;
+      const locked = taken.has(colorSlot(this.myHue, p)) && !isMine;
+      b.setAttribute('aria-checked', String(isMine));
+      b.disabled = locked;
+      b.classList.toggle('is-taken', locked);
+      b.style.setProperty('--c', playerColor(this.myHue));
+      b.style.setProperty('--pat-ink', patternInk(this.myHue));
+      b.title = locked ? 'Taken in this colour' : '';
+    });
+  }
+
+  /** Change colour (hue 0..11) and/or pattern (0..2), keeping the other part of the current scarf. */
+  _pickScarf(hue, pattern) {
+    const colorIndex = colorSlot(hue ?? this.myHue ?? 0, pattern ?? this.myPattern ?? 0);
+    this.handlers.onProfileChange?.({ name: this.view?.selfName ?? '', colorIndex });
   }
 
   _renderPlayers(players, selfId) {
@@ -288,7 +333,7 @@ export class LobbyView {
 
   _renderEmpty() {
     const real = [...this.list.children].filter((li) => !li.classList.contains('player--empty')).length;
-    // Hint a few open slots (never a wall of 12): fill the row, plus one more row, at least 6 in total.
+    // Hint a few open slots (never a wall of empties): fill the row, plus one more row, at least 6 in total.
     const visible = Math.min(MAX_PLAYERS, Math.max(6, Math.ceil((real + 2) / 2) * 2));
     const want = Math.max(0, visible - real);
     let empties = [...this.list.querySelectorAll('.player--empty')];
@@ -324,7 +369,10 @@ export class LobbyView {
     const key = `${p.name}|${p.colorIndex}|${p.isHost}|${p.connected}|${p.ready}|${isSelf}`;
     if (li.__key === key) return;
     li.__key = key;
-    li.style.setProperty('--c', PLAYER_COLORS[p.colorIndex] || PLAYER_COLORS[0]);
+    li.style.setProperty('--c', playerColor(p.colorIndex));
+    li.style.setProperty('--pat-ink', patternInk(p.colorIndex));
+    const avatar = li.querySelector('.avatar');
+    for (const name of SCARF_PATTERNS) avatar.classList.toggle(`pat-${name}`, name === scarfPattern(p.colorIndex));
     li.querySelector('.player__name').textContent = p.name;
     li.classList.toggle('is-self', isSelf);
     li.classList.toggle('is-away', p.connected === false);

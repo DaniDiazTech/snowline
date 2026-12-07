@@ -54,6 +54,8 @@ import { hex, mix, rgba, scale } from './color.js';
 import { makeCanvas, sizeCanvas } from './canvas.js';
 
 const DECOR_MARGIN = 420;
+/** world px beyond the decor margin within which remote riders are still drawn */
+const RIDER_MARGIN = 200;
 
 /** Quality ladder, best first. dens = max pixel density; bg = background buffer scale (CSS px). */
 export const QUALITY_LEVELS = Object.freeze([
@@ -414,7 +416,9 @@ export class Renderer {
     this.emitContinuous(frame, dt, P, feats);
     this.particles.update(dt);
     for (const f of feats) if (f.type === 'pickup') this.features.drawPickup(ctx, f, P, this.consumed);
-    for (const v of others) if (v !== focus) this.riders.draw(ctx, v, P, dt);
+    // off-screen riders are skipped (their Verlet scarves are not simulated either): with 30 riders most are
+    // out of frame; a scarf that comes back into view is re-laid behind the rider by RiderRenderer.scarf()
+    for (const v of others) if (v !== focus && v.x > x0 - RIDER_MARGIN && v.x < x1 + RIDER_MARGIN) this.riders.draw(ctx, v, P, dt);
     this.riders.draw(ctx, local, P, dt);
     if (focus) {
       // the followed rider is drawn with local-level prominence, last

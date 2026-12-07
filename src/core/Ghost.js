@@ -1,5 +1,5 @@
 /**
- * Ghost — smooth playback of a remote rider from its 12 Hz NetState stream.
+ * Ghost — smooth playback of a remote rider from its NetState stream (12 Hz, or 6 Hz in crowded rooms).
  *
  * Samples are placed on the sender's own tick timeline and replayed a little in
  * the past (cubic Hermite between samples, short extrapolation when one is late),
@@ -9,7 +9,10 @@ import { RiderMode, TICK_MS } from '../contracts.js';
 import { decodeNetState } from '../sim/netState.js';
 import { clamp, lerp } from '../math/utils.js';
 
-const DELAY_MS = 110; // how far behind the newest sample we render
+const DELAY_MS = 110; // how far behind the newest sample we render (at 12 Hz)
+/** The delay follows the sample spacing (≈ 1.3 intervals): 110 ms at 12 Hz, ≈ 220 ms at 6 Hz. */
+const DELAY_PER_GAP = 1.3;
+const MAX_DELAY_MS = 260;
 const MAX_EXTRAPOLATE_MS = 280;
 const BUFFER = 24;
 
@@ -32,6 +35,13 @@ export class Ghost {
     /** local ms − sender race ms; tracks the fastest delivery seen */
     this.offset = null;
     this.last = null;
+    /** smoothed spacing between consecutive samples on the sender's timeline (ms) */
+    this.gap = 1000 / 12;
+  }
+
+  /** Playback delay behind the newest sample. */
+  get delayMs() {
+    return clamp(this.gap * DELAY_PER_GAP, DELAY_MS, MAX_DELAY_MS);
   }
 
   /** @param {import('../contracts.js').NetState} net  @param {number} recvMs */
@@ -51,6 +61,7 @@ export class Ghost {
       const off = recvMs - s.t;
       this.offset = this.offset === null ? off : Math.min(off, this.offset + 0.4);
     }
+    if (newest && s.tick > newest.tick && s.t - newest.t < 1000) this.gap += (s.t - newest.t - this.gap) * 0.15;
     this.samples.push(s);
     if (this.samples.length > BUFFER) this.samples.shift();
     this.last = s;
@@ -70,7 +81,7 @@ export class Ghost {
     if (!n) return null;
     const newest = this.samples[n - 1];
     if (this.offset === null || n === 1) return this.pose(newest, newest, 0, 0, course);
-    const t = nowMs - this.offset - DELAY_MS;
+    const t = nowMs - this.offset - this.delayMs;
     if (t >= newest.t) return this.pose(newest, newest, 0, clamp(t - newest.t, 0, MAX_EXTRAPOLATE_MS) / 1000, course);
     let i = n - 2;
     while (i > 0 && this.samples[i].t > t) i--;

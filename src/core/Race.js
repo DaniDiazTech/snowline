@@ -6,7 +6,7 @@
  * simulation on the fixed tick, and turns everything into RiderViews for the
  * renderer and rows for the HUD. It knows nothing about rooms or the DOM.
  */
-import { PLAYER_COLORS, RiderMode, SimEvent, TICK_MS } from '../contracts.js';
+import { playerColor, scarfPattern, RiderMode, SimEvent, TICK_MS } from '../contracts.js';
 import { generateCourse } from '../world/Course.js';
 import { RiderSim } from '../sim/RiderSim.js';
 import { Bot } from '../sim/Bot.js';
@@ -87,7 +87,8 @@ class Runner {
     return {
       id: this.id,
       name: this.name,
-      color: PLAYER_COLORS[this.colorIndex] ?? PLAYER_COLORS[0],
+      color: playerColor(this.colorIndex),
+      pattern: scarfPattern(this.colorIndex),
       isLocal: this.isLocal,
       x: lerp(this.prev.x, s.x, a) - slot * START_SLOT_PX * slotFade(idle, s.tick * TICK_MS),
       y: lerp(this.prev.y, s.y, a),
@@ -336,7 +337,7 @@ export class Race {
       const pose = ghost.sample(nowMs, this.course);
       if (!pose) continue;
       pose.x -= (slots.get(id) ?? 0) * START_SLOT_PX * slotFade(pose.mode === RiderMode.IDLE, pose.t);
-      others.push({ id, name: info.name, color: PLAYER_COLORS[info.colorIndex] ?? PLAYER_COLORS[0], isLocal: false, ...pose });
+      others.push({ id, name: info.name, color: playerColor(info.colorIndex), pattern: scarfPattern(info.colorIndex), isLocal: false, ...pose });
     }
     return { local, others };
   }
@@ -345,15 +346,15 @@ export class Race {
   standings() {
     const { startX, length } = this.course;
     const rows = [
-      { id: this.local.id, name: this.local.name, color: PLAYER_COLORS[this.local.colorIndex], progress: clamp(this.state.progress, 0, 1), isLocal: true, finished: this.finished },
+      { id: this.local.id, name: this.local.name, color: playerColor(this.local.colorIndex), progress: clamp(this.state.progress, 0, 1), isLocal: true, finished: this.finished },
     ];
     for (const b of this.bots) {
-      rows.push({ id: b.id, name: b.name, color: PLAYER_COLORS[b.colorIndex], progress: clamp(b.sim.state.progress, 0, 1), isLocal: false, finished: b.sim.state.finishTick >= 0 });
+      rows.push({ id: b.id, name: b.name, color: playerColor(b.colorIndex), progress: clamp(b.sim.state.progress, 0, 1), isLocal: false, finished: b.sim.state.finishTick >= 0 });
     }
     for (const [id, { info, ghost, gone }] of this.remotes) {
       const finished = this.finishTimes.has(id);
       if (gone && !finished) continue;
-      rows.push({ id, name: info.name, color: PLAYER_COLORS[info.colorIndex] ?? PLAYER_COLORS[0], progress: finished ? 1 : clamp((ghost.x - startX) / length, 0, 1), isLocal: false, finished });
+      rows.push({ id, name: info.name, color: playerColor(info.colorIndex), progress: finished ? 1 : clamp((ghost.x - startX) / length, 0, 1), isLocal: false, finished });
     }
     return rows;
   }

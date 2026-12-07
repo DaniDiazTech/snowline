@@ -19,6 +19,15 @@ import { RIDER_HEIGHT } from '../math/physics.js';
 import { hex, mix, rgba } from './color.js';
 
 const SEGMENTS = 16;
+/** scratch ribbon geometry (centre line, unit normal, half width) for the scarf pattern pass */
+const RIB_CX = new Float32Array(SEGMENTS);
+const RIB_CY = new Float32Array(SEGMENTS);
+const RIB_NX = new Float32Array(SEGMENTS);
+const RIB_NY = new Float32Array(SEGMENTS);
+const RIB_HW = new Float32Array(SEGMENTS);
+/** segments that carry a stripe / a dot (the neck end is hidden under the knot) */
+const STRIPE_AT = [3, 5, 7, 9, 11, 13];
+const DOT_AT = [2, 4, 6, 8, 10, 12, 14];
 const SUBSTEP = 1 / 120;
 const TAU = Math.PI * 2;
 /** The skeleton below is authored ~43.5 px board-to-head-top; scale it to the sim's rider height. */
@@ -617,6 +626,13 @@ export class RiderRenderer {
         const w = W0 * taper * (0.75 + 0.25 * Math.cos(i * 0.7 + (v.x + v.y) * 0.004)) * (pass === 0 ? 0.5 : -0.5);
         const x = s.px[i] - ty * (w + wave);
         const y = s.py[i] + tx * (w + wave);
+        if (pass === 0) {
+          RIB_CX[i] = s.px[i] - ty * wave;
+          RIB_CY[i] = s.py[i] + tx * wave;
+          RIB_NX[i] = -ty;
+          RIB_NY[i] = tx;
+          RIB_HW[i] = w;
+        }
         if (pass === 0 && k === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
@@ -628,12 +644,43 @@ export class RiderRenderer {
     ctx.beginPath();
     ctx.arc(s.px[e], s.py[e], 1.3, 0, TAU);
     ctx.fill();
+    if (v.pattern === 'stripes' || v.pattern === 'dots') this.drawScarfPattern(ctx, v.pattern, col);
     ctx.restore();
     // knot at the neck
     ctx.fillStyle = rgba(col, alpha);
     ctx.beginPath();
     ctx.arc(s.px[0], s.py[0] + 0.5, 3.2, 0, TAU);
     ctx.fill();
+  }
+
+  /**
+   * Stripes across / dots along the ribbon laid out by drawScarf (RIB_* scratch arrays). The accent is
+   * a light tint on dark colours and a dark one on light colours (yellow, cream), so it always reads.
+   */
+  drawScarfPattern(ctx, pattern, col) {
+    const lum = (0.299 * col[0] + 0.587 * col[1] + 0.114 * col[2]) / 255;
+    const accent = lum > 0.62 ? mix(col, [28, 32, 46], 0.55) : mix(col, [255, 255, 255], 0.72);
+    if (pattern === 'stripes') {
+      ctx.strokeStyle = rgba(accent);
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      for (const i of STRIPE_AT) {
+        const hw = RIB_HW[i] * 0.92;
+        ctx.moveTo(RIB_CX[i] + RIB_NX[i] * hw, RIB_CY[i] + RIB_NY[i] * hw);
+        ctx.lineTo(RIB_CX[i] - RIB_NX[i] * hw, RIB_CY[i] - RIB_NY[i] * hw);
+      }
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = rgba(accent);
+      ctx.beginPath();
+      for (const i of DOT_AT) {
+        const r = Math.max(0.75, RIB_HW[i] * 0.5);
+        ctx.moveTo(RIB_CX[i] + r, RIB_CY[i]);
+        ctx.arc(RIB_CX[i], RIB_CY[i], r, 0, TAU);
+      }
+      ctx.fill();
+    }
   }
 
   drawShield(ctx, v, P, ghost) {

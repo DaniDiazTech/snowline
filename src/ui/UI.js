@@ -33,7 +33,7 @@
  *   handlers: onPrefs(partial), onQualityInfo() → info|null, onModal(open), onRejoin(), onReplayTutorial(),
  *             onInput(held, t)  — t is the input event's timeStamp (performance.now() timebase)
  */
-import { PLAYER_COLORS } from '../contracts.js';
+import { playerColor } from '../contracts.js';
 import { h, icon } from './dom.js';
 import { ICONS } from './icons.js';
 import { HomeView } from './HomeView.js';
@@ -195,7 +195,7 @@ export class UI {
 
   /** Additive: the HUD's scarf ribbon wears the local rider's colour. */
   setRiderColor(colorIndex) {
-    this.hud.el.style.setProperty('--scarf', PLAYER_COLORS[colorIndex] ?? PLAYER_COLORS[0]);
+    this.hud.el.style.setProperty('--scarf', playerColor(colorIndex));
   }
 
   setJoinCode(code) {

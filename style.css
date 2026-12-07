@@ -4546,6 +4546,65 @@ html {
   opacity: 0.8;
 }
 
+/* scarf patterns (30-rider rooms: 12 colours × solid / stripes / dots). Layered over the element's own
+   background colour (var(--c)); --pat-ink is light on dark colours and dark on light ones. */
+.pat-stripes {
+  background-image: repeating-linear-gradient(135deg, var(--pat-ink, rgba(255, 255, 255, 0.75)) 0 2px, transparent 2px 5px);
+}
+.pat-dots {
+  background-image: radial-gradient(circle, var(--pat-ink, rgba(255, 255, 255, 0.75)) 0 1.4px, transparent 1.9px);
+  background-size: 6px 6px;
+  background-position: center;
+}
+.lobby__scarf-block .lobby__scarf + .lobby__scarf {
+  margin-top: 10px;
+}
+.patterns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pattern-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px 0 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 0.2s, border-color 0.2s, opacity 0.2s;
+}
+.pattern-btn[aria-checked='true'] {
+  border-color: var(--ink);
+}
+.pattern-btn.is-taken {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+.pattern-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.pattern-btn__chip {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: var(--c);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+/* with up to 30 riders the roster scrolls instead of pushing the settings off screen */
+.screen--lobby .players {
+  max-height: min(44vh, 330px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 /* lobby: host can remove a rider */
 .player__remove {
   display: grid;

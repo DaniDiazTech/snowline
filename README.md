@@ -29,14 +29,14 @@ You only use one button, so timing is everything. Your first race starts with a 
 ## Playing with friends
 
 1. One person presses **Create room** and gets a 5-letter code, a share link and a QR code.
-2. Everyone else opens the link, scans the QR, or types the code on the home screen. Up to 12 riders.
+2. Everyone else opens the link, scans the QR, or types the code on the home screen. Up to 30 riders.
 3. The host picks the course (Sprint / Classic / Marathon), time of day, weather and bots, then presses **Start race**.
 4. After the race there is a podium, a full ranking and a few awards (most flips, top speed, biggest combo, cleanest run, comeback). The winner is saved to the **Hall of fame**.
 5. The host presses **Rematch** to go again with the same settings, or **Change settings** to go back to the lobby.
 
 While you race, a line under the timer shows how far ahead and behind the nearest riders are, in seconds. Once you finish, the camera follows someone still racing (tap to switch) and a timer shows when the race closes. With **Catch-up** on (a lobby setting, on by default), riders far behind the leader get a small speed bonus until the last tenth of the course.
 
-The host can remove a rider from the lobby. Every rider has their own scarf colour; colours someone else already has are locked.
+The host can remove a rider from the lobby. Every rider has their own scarf: 12 colours × 3 patterns (solid, stripes, dots), and a combination someone else already wears is locked.
 
 **Practice solo** races three bots without a room.
 
@@ -47,9 +47,9 @@ There is no game server. The site is static (GitHub Pages).
 | Part | How |
 | --- | --- |
 | No input lag | Every player simulates only their own rider, locally. The course is generated from a seed, so everyone gets the same mountain. |
-| Other players | Each client sends its rider's state 12 times a second. The others are drawn as smoothed "ghosts", a moment in the past. Riders don't collide. |
+| Other players | Each client sends its rider's state 12 times a second (6 when more than 12 people race). The others are drawn as smoothed "ghosts", a moment in the past. Riders don't collide. |
 | Fair timing | Race time is counted in simulation ticks (60 per second) from each player's own GO, so network delay can't change a result. |
-| Transport | Public MQTT brokers over secure WebSocket. The room code tells a joiner which broker the room is on. |
+| Transport | MQTT over secure WebSocket: our own Mosquitto on a small GCP VM first (setup in `server/gcp-startup.sh`), public brokers as fallback. The room code tells a joiner which broker the room is on. |
 | Host | The host's browser owns the roster, the settings, the start and the results. If the host leaves, the next player takes over. |
 | Hall of fame | A small JSON list on a free key-value store ([textdb.dev](https://textdb.dev)), mirrored in `localStorage`. |
 

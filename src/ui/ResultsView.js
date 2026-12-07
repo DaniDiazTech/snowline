@@ -1,7 +1,7 @@
 /**
  * Results: winner hero, animated podium, full ranking, save state, actions.
  */
-import { COURSE_LENGTHS, PLAYER_COLORS } from '../contracts.js';
+import { COURSE_LENGTHS, playerColor } from '../contracts.js';
 import { h, icon } from './dom.js';
 import { ICONS, RIDER_SVG } from './icons.js';
 import { formatGap, formatTime, ordinal, ordinalSuffix } from './format.js';
@@ -75,7 +75,7 @@ export class ResultsView {
     if (winnerTime >= 0) {
       const self = winner.id === selfId;
       this.winnerEl.replaceChildren(h('span', { class: 'results__name' }, self ? 'You' : winner.name), h('span', { class: 'results__verb' }, self ? ' win' : ' wins'));
-      this.winnerEl.style.setProperty('--c', PLAYER_COLORS[winner.colorIndex] || PLAYER_COLORS[0]);
+      this.winnerEl.style.setProperty('--c', playerColor(winner.colorIndex));
       this.winTimeEl.textContent = formatTime(winnerTime);
     } else {
       this.winnerEl.replaceChildren(h('span', { class: 'results__name' }, 'No finishers'));
@@ -91,7 +91,7 @@ export class ResultsView {
         const rider = icon(RIDER_SVG, 'rider');
         return h(
           'div',
-          { class: `podium__step podium__step--${i + 1} ${r.id === selfId ? 'is-self' : ''}`, style: { '--c': PLAYER_COLORS[r.colorIndex] || PLAYER_COLORS[0], '--scarf': PLAYER_COLORS[r.colorIndex] || PLAYER_COLORS[0] }, 'data-testid': `podium-${i + 1}` },
+          { class: `podium__step podium__step--${i + 1} ${r.id === selfId ? 'is-self' : ''}`, style: { '--c': playerColor(r.colorIndex), '--scarf': playerColor(r.colorIndex) }, 'data-testid': `podium-${i + 1}` },
           h('span', { class: 'podium__rider' }, rider),
           h('span', { class: 'podium__name' }, r.name),
           h('span', { class: 'podium__time' }, formatTime(r.timeMs)),
@@ -111,7 +111,7 @@ export class ResultsView {
         const gap = !dnf && winnerTime >= 0 && i > 0 ? formatGap(r.timeMs - winnerTime) : '';
         return h(
           'li',
-          { class: `row ${self ? 'is-self' : ''} ${dnf ? 'is-dnf' : ''}`, 'data-testid': 'result-row', 'data-player-id': r.id, style: { '--c': PLAYER_COLORS[r.colorIndex] || PLAYER_COLORS[0], '--i': i } },
+          { class: `row ${self ? 'is-self' : ''} ${dnf ? 'is-dnf' : ''}`, 'data-testid': 'result-row', 'data-player-id': r.id, style: { '--c': playerColor(r.colorIndex), '--i': i } },
           h('span', { class: 'c-place' }, dnf ? '—' : ordinal(place)),
           h('span', { class: 'c-name' }, h('span', { class: 'avatar avatar--sm' }, h('span', { class: 'avatar__scarf' })), h('span', { class: 'row__name' }, r.name), self ? h('span', { class: 'tag tag--you' }, 'you') : null),
           h('span', { class: 'c-time' }, dnf ? h('span', { class: 'dnf' }, `DNF · ${Math.round((r.progress || 0) * 100)}%`) : formatTime(r.timeMs)),

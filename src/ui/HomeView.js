@@ -1,7 +1,7 @@
 /**
  * Home screen: wordmark, name + colour, create / join / practice / hall of fame.
  */
-import { PLAYER_COLORS } from '../contracts.js';
+import { COLOR_SLOTS, PLAYER_COLORS, colorSlot, playerColor } from '../contracts.js';
 import { h, icon, replay } from './dom.js';
 import { ICONS, RIDER_SVG } from './icons.js';
 
@@ -144,7 +144,10 @@ export class HomeView {
     if (!profile) return;
     if (typeof profile.name === 'string' && document.activeElement !== this.nameInput) this.nameInput.value = profile.name.slice(0, NAME_MAX);
     this.profile.name = this.nameInput.value.trim();
-    if (Number.isInteger(profile.colorIndex)) this._pickColor(profile.colorIndex, false);
+    if (Number.isInteger(profile.colorIndex)) {
+      this.profile.colorIndex = profile.colorIndex; // adopt the slot (incl. its pattern) as-is
+      this._pickColor(profile.colorIndex, false);
+    }
   }
 
   setJoinCode(code) {
@@ -225,14 +228,18 @@ export class HomeView {
     this.handlers.onProfileChange?.(this._profile());
   }
 
+  /** `i` is a colour slot; its colour part picks the swatch and the current pattern is kept (chosen in the lobby). */
   _pickColor(i, emit) {
-    const idx = ((i % PLAYER_COLORS.length) + PLAYER_COLORS.length) % PLAYER_COLORS.length;
+    const n = PLAYER_COLORS.length;
+    const hue = ((i % n) + n) % n;
+    const pattern = Math.floor((this.profile.colorIndex | 0) / n);
+    const idx = colorSlot(hue, Number.isInteger(i) && i >= n && i < COLOR_SLOTS ? Math.floor(i / n) : pattern);
     this.profile.colorIndex = idx;
     this.swatches.forEach((s, j) => {
-      s.setAttribute('aria-checked', String(j === idx));
-      s.tabIndex = j === idx ? 0 : -1;
+      s.setAttribute('aria-checked', String(j === hue));
+      s.tabIndex = j === hue ? 0 : -1;
     });
-    this.preview.style.setProperty('--scarf', PLAYER_COLORS[idx]);
+    this.preview.style.setProperty('--scarf', playerColor(idx));
     if (emit) {
       replay(this.preview, 'is-flutter');
       this.handlers.onProfileChange?.(this._profile());
@@ -244,8 +251,9 @@ export class HomeView {
     const delta = { ArrowRight: 1, ArrowDown: cols, ArrowLeft: -1, ArrowUp: -cols }[e.key];
     if (!delta) return;
     e.preventDefault();
-    this._pickColor(this.profile.colorIndex + delta, true);
-    this.swatches[this.profile.colorIndex].focus();
+    const n = PLAYER_COLORS.length;
+    this._pickColor((((this.profile.colorIndex % n) + delta) % n + n) % n, true);
+    this.swatches[this.profile.colorIndex % n].focus();
   }
 
   _validName() {
