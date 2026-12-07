@@ -3,6 +3,7 @@
 El contenido, el orden y los tiempos están en `index.html`. Cada sección es una diapositiva. Los atributos `data-seconds` suman 18 minutos y quedan dos minutos para preguntas. El QR se genera a partir del enlace de la última slide.
 
 - `slides.css` contiene la composición, los temas y las transiciones.
+- `architecture.css` y `architecture.js` controlan la apariencia y la selección de recorridos en las dos láminas de arquitectura.
 - `slides.js` maneja la navegación, la vista de pantalla completa y el QR.
 - `demos.js` usa los módulos del juego para generar el perfil de altura, reproducir el salto, calcular la paleta del cielo e interpolar un corredor remoto. La composición de capas y la visualización del salto son diagramas de la exposición.
 - `mqtt.js` define los tres temas del diagrama. `mqtt-race.js` simula dos corredores y sus mensajes localmente para mostrar el estado propio y el rival interpolado.

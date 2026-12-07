@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111b29">
   <meta name="description" content="Una exposición de Computación Visual sobre Snowline, una carrera de snowboard para navegador.">
-  <title>Snowline · Computación Visual</title>
+  <title>Snowline, Computación Visual</title>
   <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="slides.css">
-  <script type="module" src="slides.js"></script>
+  <link rel="stylesheet" href="slides.css?v=arquitectura-2">
+  <link rel="stylesheet" href="architecture.css?v=2">
+  <script type="module" src="slides.js?v=arquitectura-2"></script>
 </head>
 <body>
   <a class="skip" href="#contenido">Ir a la diapositiva</a>
@@ -23,7 +24,7 @@
     <section class="slide hero cover" id="portada" data-seconds="30" aria-labelledby="titulo-portada">
       <img class="hero-image" src="media/portada.webp" alt="" fetchpriority="high">
       <div class="hero-copy enter">
-        <p class="eyebrow">Computación Visual · Universidad Nacional de Colombia</p>
+        <p class="eyebrow">Computación Visual, Universidad Nacional de Colombia</p>
         <h1 id="titulo-portada">Snowline</h1>
         <p>Una carrera de snowboard en el navegador.</p>
       </div>
@@ -56,7 +57,7 @@
       <figure class="visual inspiration-reference enter">
         <img src="media/alto-barranco.webp" width="1280" height="720" alt="En Alto’s Adventure, un snowboarder salta sobre un barranco frente a montañas y pinos en capas" loading="lazy">
         <figcaption>
-          <span><em>Alto’s Adventure</em> · Captura oficial de Team Alto</span>
+          <span><em>Alto’s Adventure</em><small>Captura oficial de Team Alto</small></span>
           <a href="https://www.youtube.com/watch?v=Wk5JupHelAg" target="_blank" rel="noopener">Ver el tráiler <span aria-hidden="true">↗</span></a>
         </figcaption>
       </figure>
@@ -214,31 +215,46 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
       </figure>
     </section>
 
-    <section class="slide architecture frost" id="sala" data-seconds="65" aria-labelledby="titulo-sala">
-      <div class="copy enter">
-        <h2 id="titulo-sala">La sala de carrera</h2>
-        <p>El anfitrión coordina la partida desde su navegador. Cada jugador simula su tabla a 60 Hz.</p>
+    <section class="slide architecture arch-scene arch-room" id="sala" data-seconds="65" aria-labelledby="titulo-sala">
+      <header class="arch-heading copy enter">
+        <div>
+          <h2 id="titulo-sala">La sala de carrera</h2>
+          <p>Un navegador coordina la carrera. Cada corredor simula su tabla a 60 Hz.</p>
+        </div>
+        <div class="arch-switch" role="group" aria-label="Fase de la carrera">
+          <button type="button" data-route="start" aria-pressed="true">Salida</button>
+          <button type="button" data-route="race" aria-pressed="false">Carrera</button>
+          <button type="button" data-route="finish" aria-pressed="false">Meta</button>
+        </div>
+      </header>
+      <div class="arch-board enter" data-routes data-active="start">
+        <div class="room-map" aria-label="La sala conecta al anfitrión y a los demás corredores a través del broker MQTT">
+          <div class="room-static arch-node"><img src="media/logos/github.svg" alt=""><strong>GitHub Pages</strong><span>Entrega el juego a todos</span></div>
+          <div class="room-loader" aria-hidden="true"><span>HTTPS</span></div>
+          <article class="room-host arch-node arch-runner">
+            <header><img src="media/logos/playcanvas.svg" alt=""><span>Navegador A</span></header>
+            <h3>Anfitrión</h3>
+            <p>Coordina la salida y publica la clasificación.</p>
+          </article>
+          <div class="room-host-wire arch-wire" aria-hidden="true"><span>WSS</span><i></i></div>
+          <article class="room-relay arch-node">
+            <header><img src="media/logos/googlecloud.svg" alt=""><span>Google Cloud</span></header>
+            <h3>Broker de la sala</h3>
+            <div class="room-relay-chain"><span>Caddy</span><b aria-hidden="true">↔</b><span>Mosquitto</span></div>
+          </article>
+          <div class="room-peer-wire arch-wire" aria-hidden="true"><span>WSS</span><i></i></div>
+          <article class="room-peer arch-node arch-runner">
+            <header><img src="media/logos/playcanvas.svg" alt=""><span>Navegadores B…N</span></header>
+            <h3>Corredores</h3>
+            <p>Generan la pista y publican su estado.</p>
+          </article>
+        </div>
+        <div class="arch-readout" aria-live="polite">
+          <p data-route-copy="start"><code>ctl / snap</code><span>El anfitrión publica la semilla, los ajustes y la hora de salida. Todos preparan la misma pista.</span></p>
+          <p data-route-copy="race" hidden><code>s/&lt;id&gt;</code><span>Cada navegador comparte su posición. Los demás interpolan ese estado para dibujar al corredor.</span></p>
+          <p data-route-copy="finish" hidden><code>ctl / fin y fok</code><span>El corredor reporta su tiempo. El anfitrión valida el reporte y publica el resultado aceptado.</span><span class="arch-finish-formula"><span class="formula inline-math" data-tex="t = n\,\Delta t = \frac{n}{60}\,\mathrm{s}"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mi>n</mi><mtext> </mtext><mi mathvariant="normal">Δ</mi><mi>t</mi><mo>=</mo><mfrac><mi>n</mi><mn>60</mn></mfrac><mtext> </mtext><mi mathvariant="normal">s</mi></mrow><annotation encoding="application/x-tex">t = n\,\Delta t = \frac{n}{60}\,\mathrm{s}</annotation></semantics></math></span></span></p>
+        </div>
       </div>
-      <figure class="room-map topology enter" aria-label="GitHub Pages entrega el juego a ambos navegadores. Los navegadores se comunican mediante Mosquitto en Google Cloud.">
-        <div class="room-static map-node"><img src="media/logos/github.svg" alt=""><strong>GitHub Pages</strong><small>HTML, JavaScript y recursos</small></div>
-        <div class="room-loader"><span>HTTPS · Carga del juego</span></div>
-        <article class="room-host map-node">
-          <img src="media/logos/playcanvas.svg" alt=""><small>Navegador A</small><h3>Anfitrión</h3>
-          <ul><li>Publica semilla, ajustes y hora de salida.</li><li>Valida y comparte la clasificación.</li></ul>
-        </article>
-        <div class="room-host-wire map-wire" aria-hidden="true"><span>WSS</span><b>↔</b></div>
-        <article class="room-relay map-node">
-          <img src="media/logos/googlecloud.svg" alt=""><small>Compute Engine</small><h3>Broker de la sala</h3>
-          <div class="room-relay-chain"><span>Caddy</span><b aria-hidden="true">↔</b><span>Mosquitto</span></div>
-          <p>Reenvía mensajes por tema.</p>
-        </article>
-        <div class="room-peer-wire map-wire" aria-hidden="true"><span>WSS</span><b>↔</b></div>
-        <article class="room-peer map-node">
-          <img src="media/logos/playcanvas.svg" alt=""><small>Navegadores B…N</small><h3>Corredores</h3>
-          <ul><li>Generan la pista y ajustan el reloj.</li><li>Envían su posición y el tiempo en meta.</li></ul>
-        </article>
-      </figure>
-      <div class="room-footer enter"><span><strong>Salida</strong> · Semilla y hora GO</span><span><strong>Carrera</strong> · Estados de cada corredor</span><span><strong>Meta</strong> · <span class="formula inline-math" data-tex="t = n\,\Delta t = \frac{n}{60}\,\mathrm{s}"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mi>n</mi><mtext> </mtext><mi mathvariant="normal">Δ</mi><mi>t</mi><mo>=</mo><mfrac><mi>n</mi><mn>60</mn></mfrac><mtext> </mtext><mi mathvariant="normal">s</mi></mrow><annotation encoding="application/x-tex">t = n\,\Delta t = \frac{n}{60}\,\mathrm{s}</annotation></semantics></math></span></span></div>
     </section>
 
     <section class="slide architecture ink" id="mqtt" data-seconds="100" aria-labelledby="titulo-mqtt">
@@ -268,7 +284,7 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
               <li data-topic-row="control"><code>ctl</code><span>Control</span></li>
               <li data-topic-row="meta"><code>meta</code><span>Estado de sala</span></li>
             </ul>
-            <p><code id="mqtt-topic">s/&lt;id&gt;</code> <span id="mqtt-policy">QoS 0 · Sin reintento</span></p>
+            <p><code id="mqtt-topic">s/&lt;id&gt;</code> <span id="mqtt-policy">QoS 0, sin reintento</span></p>
           </article>
           <div class="mqtt-branch" aria-hidden="true"><span></span><i></i><i></i></div>
           <div class="mqtt-endpoints">
@@ -277,33 +293,47 @@ angle: lerpAngle(this.prev.angle, s.angle, a),</code></pre>
           </div>
         </figure>
         <div class="mqtt-subscribed"><strong id="mqtt-receivers">Corredores B y C</strong><code id="mqtt-subscription">s/+</code><span id="mqtt-action">Conservan las muestras recientes e interpolan entre ellas.</span></div>
-        <p class="mqtt-monitor"><span>Demostración local</span><output id="mqtt-packets">A → Mosquitto → B · B → Mosquitto → A</output></p>
+        <p class="mqtt-monitor"><span>Demostración local</span><output id="mqtt-packets">Los corredores A y B intercambian estados mediante Mosquitto</output></p>
         <p id="mqtt-note" class="under-note" aria-live="polite">Si se pierde una posición, la siguiente actualización toma su lugar.</p>
       </div>
     </section>
 
-    <section class="slide architecture cream" id="gcp" data-seconds="60" aria-labelledby="titulo-gcp">
-      <div class="copy enter">
-        <h2 id="titulo-gcp">El servidor en GCP</h2>
-        <p>El navegador descarga el juego por HTTPS y abre otra conexión para el tráfico multijugador.</p>
-      </div>
-      <figure class="infra-map topology enter" aria-label="GitHub Pages sirve el juego por HTTPS. El navegador conecta por WSS al puerto 443 de Caddy en una VM de Google Cloud. Caddy conecta con Mosquitto por loopback.">
-        <div class="infra-players map-node">
-          <img src="../assets/icon.svg" alt=""><small>Dispositivo del jugador</small><h3>Navegador</h3>
-          <div><img src="media/logos/playcanvas.svg" alt=""> PlayCanvas</div>
+    <section class="slide architecture arch-scene arch-infra" id="gcp" data-seconds="60" aria-labelledby="titulo-gcp">
+      <header class="arch-heading copy enter">
+        <div>
+          <h2 id="titulo-gcp">El servidor en GCP</h2>
+          <p>El navegador descarga el juego por HTTPS y abre un WebSocket seguro para la carrera.</p>
         </div>
-        <div class="infra-static-wire map-wire" aria-hidden="true"><span>HTTPS · Recursos</span><b>←</b></div>
-        <div class="infra-static map-node"><img src="media/logos/github.svg" alt=""><strong>GitHub Pages</strong><small>Sitio estático</small></div>
-        <div class="infra-wss map-wire" aria-hidden="true"><span>MQTT sobre WSS</span><b>↔</b></div>
-        <div class="vm-boundary">
-          <div class="vm-heading"><img src="media/logos/googlecloud.svg" alt=""><strong>Google Cloud</strong><small>VM · Compute Engine</small></div>
-          <div class="vm-services">
-            <article class="map-node"><img src="media/logos/caddy.svg" alt=""><small>Entrada pública</small><h3>Caddy</h3><p>TLS, puerto <code>443</code></p></article>
-            <div class="vm-loop map-wire" aria-hidden="true"><span>WebSocket interno</span><b>↔</b><code>127.0.0.1:9001</code></div>
-            <article class="map-node"><img src="media/logos/eclipsemosquitto.svg" alt=""><small>Red local de la VM</small><h3>Mosquitto</h3><p>Distribución por tema</p></article>
+        <div class="arch-switch" role="group" aria-label="Conexión del navegador">
+          <button type="button" data-route="assets" aria-pressed="false">Descarga</button>
+          <button type="button" data-route="messages" aria-pressed="true">Multijugador</button>
+        </div>
+      </header>
+      <div class="arch-board enter" data-routes data-active="messages">
+        <div class="infra-map" aria-label="El navegador recibe recursos de GitHub Pages y conecta con Caddy y Mosquitto en una VM de Google Cloud">
+          <div class="infra-players arch-node arch-runner">
+            <header><img src="../assets/icon.svg" alt=""><span>Dispositivo del jugador</span></header>
+            <h3>Navegador</h3>
+            <div class="infra-screen" aria-hidden="true"></div>
+            <div class="infra-engine"><img src="media/logos/playcanvas.svg" alt="">PlayCanvas</div>
+          </div>
+          <div class="infra-static-wire arch-wire" aria-hidden="true"><span>HTTPS</span><i></i></div>
+          <div class="infra-static arch-node"><img src="media/logos/github.svg" alt=""><strong>GitHub Pages</strong><span>HTML, JavaScript y recursos</span></div>
+          <div class="infra-wss arch-wire" aria-hidden="true"><span>MQTT sobre WSS</span><i></i></div>
+          <div class="vm-boundary">
+            <div class="vm-heading"><img src="media/logos/googlecloud.svg" alt=""><strong>Google Cloud</strong><span>VM de Compute Engine</span></div>
+            <div class="vm-services">
+              <article class="arch-node"><header><img src="media/logos/caddy.svg" alt=""><span>Entrada pública</span></header><h3>Caddy</h3><p>Termina TLS en el puerto <code>443</code>.</p></article>
+              <div class="vm-loop arch-wire"><span>WebSocket interno</span><i aria-hidden="true"></i><code>127.0.0.1:9001</code></div>
+              <article class="arch-node"><header><img src="media/logos/eclipsemosquitto.svg" alt=""><span>Dentro de la VM</span></header><h3>Mosquitto</h3><p>Distribuye los mensajes por tema.</p></article>
+            </div>
           </div>
         </div>
-      </figure>
+        <div class="arch-readout" aria-live="polite">
+          <p data-route-copy="assets" hidden><code>HTTPS</code><span>GitHub Pages entrega los archivos con los que arranca el juego en cada navegador.</span></p>
+          <p data-route-copy="messages"><code>WSS → WebSocket</code><span>Caddy recibe la conexión cifrada. Mosquitto escucha en la interfaz local de la VM.</span></p>
+        </div>
+      </div>
     </section>
 
     <section class="slide wide frost" id="multijugador" data-seconds="75" aria-labelledby="titulo-multijugador">

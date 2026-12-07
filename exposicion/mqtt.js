@@ -3,7 +3,7 @@ const messages = {
     sender: 'Corredor A',
     payload: 'Tick, posición, velocidad y otros datos de la pose.',
     topic: 's/<id>',
-    policy: 'QoS 0 · Sin reintento',
+    policy: 'QoS 0, sin reintento',
     receivers: 'Corredores B y C',
     subscription: 's/+',
     action: 'Conservan las muestras recientes e interpolan entre ellas.',
@@ -23,7 +23,7 @@ const messages = {
     sender: 'Anfitrión',
     payload: 'Anfitrión, fase de la sala y número de jugadores.',
     topic: 'meta',
-    policy: 'QoS 1 · Retenido',
+    policy: 'QoS 1, retenido',
     receivers: 'Quien se suscribe',
     subscription: 'meta',
     action: 'Recibe el último estado publicado, aunque se conecte después.',
@@ -45,7 +45,7 @@ const screens = document.querySelector('#mqtt-screen-a');
 const observer = new IntersectionObserver((entries) => {
   if (entries.some((entry) => entry.isIntersecting)) {
     observer.disconnect();
-    import('./mqtt-race.js').then(({ mountMqttRace }) => {
+    import('./mqtt-race.js?v=2').then(({ mountMqttRace }) => {
       pauseRace = mountMqttRace();
       play.disabled = step.disabled = false;
     });

@@ -1,5 +1,6 @@
 import { encodeQr } from '../src/ui/qr.js';
-import './mqtt.js';
+import './mqtt.js?v=2';
+import './architecture.js';
 
 const deck = document.querySelector('.deck');
 const slides = Array.from(deck.querySelectorAll('section.slide'));
@@ -43,7 +44,7 @@ function go(index, updateHistory = true, focus = false) {
     heading.focus({ preventScroll: true });
   }
   if (slide.querySelector('[data-demo]')) {
-    demos ??= import('./demos.js');
+    demos ??= import('./demos.js?v=2');
     demos.then(({ openDemo }) => {
       if (slides[current] === slide) openDemo(slide);
     });

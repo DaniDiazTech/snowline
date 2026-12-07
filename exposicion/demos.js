@@ -431,7 +431,7 @@ function jump(figure, ctx) {
       chain[0] = [x - 4 * Math.cos(angle) + 20 * Math.sin(angle), y - 4 * Math.sin(angle) - 20 * Math.cos(angle)];
       line(ctx, chain, '#ec8491', 3);
       chain.forEach(([px, py], i) => circle(ctx, px, py, i === 0 ? 4.5 : 2.8, i === 0 ? chalk : '#ffaaa7'));
-      label(ctx, 'Bufanda · 16 puntos', 35, 30);
+      label(ctx, 'Bufanda de 16 puntos', 35, 30);
     } else {
       label(ctx, 'Trayectoria', 35, 30);
     }
@@ -612,8 +612,8 @@ function perlin(figure, ctx) {
     line(ctx, [[px, height - 52], [px, py]], '#ffc191', 2, [3, 6]);
     circle(ctx, px, py, 8, peach);
     const weight = t ** 3 * (t * (6 * t - 15) + 10);
-    output.value = 't = ' + number.format(t) + ' · w = ' + number.format(weight) + ' · N = ' + number.format(noise.noise(x) || 0);
-    input.setAttribute('aria-valuetext', 'x = ' + number.format(x) + ' · ' + output.value);
+    output.value = 't = ' + number.format(t) + ', w = ' + number.format(weight) + ', N = ' + number.format(noise.noise(x) || 0);
+    input.setAttribute('aria-valuetext', 'x = ' + number.format(x) + ', ' + output.value);
   }
 
   input.addEventListener('input', draw);
@@ -659,7 +659,7 @@ function overlap(figure, ctx) {
     const other = lerp(startX + 118, endX - 118, position);
     markers(front, lineA, firstIsLocal ? local : remote, 'A', [-27, -27], !firstIsLocal);
     markers(other, lineB, firstIsLocal ? remote : local, 'B', [17, -27], firstIsLocal);
-    label(ctx, firstIsLocal ? 'A · Física local     B · Fantasma' : 'B · Física local     A · Fantasma', 34, 36);
+    label(ctx, firstIsLocal ? 'A: física local     B: fantasma' : 'B: física local     A: fantasma', 34, 36);
   }
 
   input.addEventListener('input', draw);

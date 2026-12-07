@@ -229,7 +229,7 @@ for (const [engine, launch, viewport, name] of modes) {
   );
   const [screenA, screenB] = await Promise.all([mqttScreen('a'), mqttScreen('b')]);
   await page.getByRole('button', { name: 'Un paquete' }).click();
-  assert.match(await page.locator('#mqtt-packets').innerText(), /4 envíos · tick 10/);
+  assert.match(await page.locator('#mqtt-packets').innerText(), /4 envíos, tick 10/);
   assert.notEqual(await mqttScreen('a'), screenA);
   assert.notEqual(await mqttScreen('b'), screenB);
 

@@ -68,7 +68,7 @@ function drawScreen(ctx, self, peer, index) {
   drawRider(self, index, false);
   ctx.font = '700 11px Nunito, sans-serif';
   ctx.fillStyle = '#132c47';
-  ctx.fillText(index === 0 ? 'A local · B remoto' : 'B local · A remoto', 9, 15);
+  ctx.fillText(index === 0 ? 'A local, B remoto' : 'B local, A remoto', 9, 15);
 }
 
 export function mountMqttRace() {
@@ -91,7 +91,7 @@ export function mountMqttRace() {
     const now = tick * TICK_MS;
     riders.forEach((rider, index) => ghosts[1 - index].push(encodeNetState(rider.state), now));
     packets++;
-    monitor.value = 's/A ⇄ Mosquitto ⇄ s/B · ' + (2 * packets) + ' envíos · tick ' + tick;
+    monitor.value = 's/A ⇄ Mosquitto ⇄ s/B, ' + (2 * packets) + ' envíos, tick ' + tick;
     topology.classList.toggle('packet-even', packets % 2 === 0);
   }
 
