@@ -502,3 +502,62 @@ dialog::backdrop { background: #0d192abf; backdrop-filter: blur(6px); }
   .problem { grid-template-columns: minmax(0, 1fr); }
   .problem-context p { margin-top: .65rem; }
 }
+
+.problem-story {
+  overflow: hidden;
+  margin-top: clamp(.8rem, 2.2vh, 1.45rem);
+  border: 1px solid #98644551;
+  border-radius: .85rem;
+  background: #fff6ec;
+  box-shadow: 0 .65rem 1.35rem #4f374a24;
+}
+.problem-scene {
+  display: flex;
+  align-items: flex-end;
+  min-height: clamp(5.1rem, 15vh, 9.2rem);
+  padding: clamp(.55rem, 1.3vw, 1rem);
+  background: linear-gradient(0deg, #14233860, transparent 65%), url('media/portada.webp') center 56% / cover #958179;
+}
+.problem-scene span {
+  border: 1px solid #eed9c5;
+  border-radius: .8rem .8rem .8rem .18rem;
+  padding: .33rem .72rem;
+  background: #fff3e0;
+  color: #29354a;
+  font-weight: 850;
+}
+.problem-steps {
+  display: grid;
+  grid-template-columns: .95fr 1fr 1.2fr;
+  margin: 0;
+  padding: .65rem .42rem;
+  list-style: none;
+}
+.problem-steps li {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  padding-inline: .2rem;
+  color: #544753;
+  text-align: center;
+  font-size: clamp(.77rem, 1.15vw, .98rem);
+  font-weight: 800;
+  line-height: 1.15;
+}
+.problem-steps li + li { border-left: 1px solid #d6bdac; }
+.problem-steps span {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: .45rem;
+  background: #f0d6bd;
+  color: #563a39;
+  font-size: 1.04rem;
+}
+@media (max-width: 500px) {
+  .problem-steps li { flex-direction: column; }
+  .problem-scene { min-height: 5rem; }
+}
