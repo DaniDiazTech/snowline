@@ -119,7 +119,7 @@ function toggleFullscreen() {
 
 function syncHash() {
   const id = location.hash.slice(1);
-  const index = slides.findIndex((slide) => slide.id === id);
+  const index = id ? slides.findIndex((slide) => slide.id === id) : 0;
   if (index >= 0 || current === -1) go(Math.max(index, 0), false);
 }
 
