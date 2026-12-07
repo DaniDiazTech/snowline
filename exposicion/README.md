@@ -6,7 +6,7 @@ El contenido, el orden y los tiempos están en `index.html`. Cada sección es un
 - `slides.js` maneja la navegación, la vista de pantalla completa y el QR.
 - `demos.js` usa los módulos del juego para generar el perfil de altura, reproducir el salto, calcular la paleta del cielo e interpolar un corredor remoto. La composición de capas y la visualización del salto son diagramas de la exposición.
 - `mqtt.js` define los tres temas del diagrama. `mqtt-race.js` simula dos corredores y sus mensajes localmente para mostrar el estado propio y el rival interpolado.
-- `media/` contiene las capturas, el clip de Snowline y los iconos de [Simple Icons](https://github.com/simple-icons/simple-icons).
+- `media/` contiene las capturas, el clip de Snowline, una [captura oficial de Alto’s Adventure](https://www.altosadventure.com/resources/screenshots/1_Chasm.png) y los iconos de [Simple Icons](https://github.com/simple-icons/simple-icons).
 
 Para previsualizar, ejecuta `python3 -m http.server 8102` desde la raíz del repositorio y abre [localhost:8102/exposicion/](http://localhost:8102/exposicion/). GitHub Pages publica esta carpeta en `/snowline/exposicion/`. La presentación no requiere compilación ni dependencias adicionales.
 

@@ -443,3 +443,17 @@ dialog::backdrop { background: #0d192abf; backdrop-filter: blur(6px); }
   #mqtt .mqtt-subscribed, #mqtt .mqtt-monitor { font-size: .78rem; }
   #mqtt .mqtt-monitor output { font-size: .73rem; }
 }
+
+.inspiration { grid-template-columns: minmax(0, .78fr) minmax(0, 1.22fr); align-items: center; gap: clamp(1rem, 4vw, 4rem); }
+.inspiration-copy h2 { font-size: clamp(2.75rem, 5.4vw, 6rem); }
+.inspiration-reference { background: #152a3e; border-color: #9fbdd469; }
+.inspiration-reference img { display: block; width: 100%; height: auto; }
+.inspiration-reference figcaption {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .35rem .85rem;
+  padding: .7rem .85rem; color: #edf5fc; font-weight: 700;
+}
+.inspiration-reference a { color: #ffd4a4; text-underline-offset: .23em; white-space: nowrap; }
+@media (max-width: 800px) {
+  .inspiration { grid-template-columns: minmax(0, 1fr); }
+  .inspiration-reference figcaption { padding: .5rem .65rem; }
+}
